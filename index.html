@@ -30,7 +30,7 @@ dialog::backdrop{background:#123f4c38;backdrop-filter:blur(7px)}
 </head>
 <body>
 <header><h1>Ryan Su</h1></header>
-<main id="pond" aria-label="Interactive 3D pond. Select a frog or use the section buttons below.">
+<main id="pond" aria-label="Interactive 3D pond. Select a frog to open a section or a lotus flower to play a note.">
 <p id="status" role="status">Loading…</p>
 </main>
 <div class="toolbar"><button class="utility" id="sound" aria-label="Enable pond sounds" title="Enable pond sounds" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4Z"/><path d="m16 9 5 6m0-6-5 6"/></svg></button><button class="utility" id="motion" aria-label="Pause pond animation" title="Pause animation" hidden>Ⅱ</button><button class="utility" id="reset" aria-label="Reset pond view" title="Reset view" hidden>↺</button><button class="utility" id="credits" aria-label="Media credits" title="Media credits">i</button></div>
@@ -137,7 +137,7 @@ window.pondFailed=()=>{
   let rain=null;
   let croakContext=null,croakTimer=null,lastCroak=-Infinity;
   const croakVoices=new Set();
-  function unlockCroaks(){
+  function unlockAudio(){
     const Engine=window.AudioContext||window.webkitAudioContext;
     if(!Engine)return;
     try{
@@ -170,7 +170,50 @@ window.pondFailed=()=>{
     if(!desired||!activated||document.hidden||failed)return;
     croakTimer=setTimeout(()=>{croak();scheduleCroak();},16000+Math.random()*16000);
   }
-  window.pondSound={croak};
+  const pitches={B4:493.88,E5:659.26,'F#5':739.99,G5:783.99,A5:880,B5:987.77};
+  const melody=['B4','E5','G5','F#5','E5','B5','A5','F#5'];
+  const recent=[];
+  let unlocking=false;
+  window.addEventListener('pageshow',()=>{unlocking=false;recent.length=0;});
+  function playLotus(note){
+    if(unlocking)return;
+    unlockAudio();
+    const ctx=croakContext;
+    if(ctx){
+      const now=ctx.currentTime;
+      const tone=ctx.createOscillator(),volume=ctx.createGain();
+      tone.type='triangle';
+      tone.frequency.value=pitches[note];
+      volume.gain.setValueAtTime(0,now);
+      volume.gain.linearRampToValueAtTime(.18,now+.008);
+      volume.gain.exponentialRampToValueAtTime(.0001,now+.85);
+      tone.connect(volume);
+      volume.connect(ctx.destination);
+      tone.onended=()=>{tone.disconnect();volume.disconnect();};
+      tone.start(now);
+      tone.stop(now+.86);
+    }
+    recent.push(note);
+    if(recent.length>melody.length)recent.shift();
+    if(melody.every((pitch,i)=>recent[i]===pitch)){
+      unlocking=true;
+      // Let the last note ring before leaving the pond.
+      setTimeout(()=>location.assign('lotus.html'),650);
+    }
+  }
+  window.pondSound={croak,playLotus};
+  const keys=document.createElement('div');
+  keys.setAttribute('role','group');
+  keys.setAttribute('aria-label','Lotus flowers');
+  keys.style.flexBasis='100%';
+  for(const note of Object.keys(pitches)){
+    const key=document.createElement('button');
+    key.type='button';
+    key.textContent=note;
+    key.addEventListener('click',()=>playLotus(note));
+    keys.append(key);
+  }
+  document.querySelector('nav').append(keys);
 
   try{desired=localStorage.getItem('ryansu-rain-sound')!=='off';}catch{}
   function updateButton(){
@@ -204,7 +247,7 @@ window.pondFailed=()=>{
   async function startRain(){
     stopRain();
     const current=request;
-    unlockCroaks();
+    unlockAudio();
     activated=true;
     const retry=failed;
     failed=false;
@@ -464,7 +507,7 @@ try {
 
   const lotusFlowers=[];
   const petalWhite=mat(0xffe9ed),petalPink=mat(0xf2a8c6),petalInner=mat(0xffc9df),pollen=mat(0xf6ce68);
-  function lotus(x,z,size,phase){
+  function lotus(x,z,size,phase,note){
     const group=new THREE.Group();scene.add(group);
     lily(group,.92,phase);
     const flower=new THREE.Group();flower.position.y=.09;group.add(flower);
@@ -481,11 +524,15 @@ try {
     }
     mesh(flower,pollen,[0,.34,0],[.17,.10,.17]);
     group.scale.setScalar(size);
+    flower.traverse(obj=>{
+      if(obj.isMesh){obj.userData.note=note;targets.push(obj);}
+    });
     lotusFlowers.push({group,x,z,phase});
   }
-  lotus(-6.4,.4,.85,0);lotus(5.9,.2,.95,2);
-  lotus(-.4,-5.5,.7,4);lotus(1,5.8,.8,6);
-  lotus(-7,-4.8,.62,8);lotus(6.6,5.2,.65,10);
+  // Pitches ascend across each pair of flowers in the default camera view.
+  lotus(-7,-4.8,.62,8,'B4');lotus(-.4,-5.5,.7,4,'E5');
+  lotus(-6.4,.4,.85,0,'F#5');lotus(5.9,.2,.95,2,'G5');
+  lotus(1,5.8,.8,6,'A5');lotus(6.6,5.2,.65,10,'B5');
 
   const koi=[];
   const koiWhite=mat(0xfff5df),koiOrange=mat(0xe97d36),koiBlack=mat(0x354645),koiGold=mat(0xe7b75c);
@@ -549,7 +596,7 @@ try {
     pointer.set((event.clientX-b.left)/b.width*2-1,-(event.clientY-b.top)/b.height*2+1);
     raycaster.setFromCamera(pointer,camera);
     const result=raycaster.intersectObjects(targets,false)[0];
-    return result?result.object.userData.section:-1;
+    return result?.object.userData;
   }
   renderer.domElement.addEventListener('pointerdown',e=>{
     pointerCount++;if(pointerCount>1) dragged=true;
@@ -557,12 +604,15 @@ try {
   });
   renderer.domElement.addEventListener('pointermove',e=>{
     if(down&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>7)dragged=true;
-    hover=dragged?-1:hit(e);
-    renderer.domElement.style.cursor=down?'grabbing':hover>=0?'pointer':'grab';
+    const target=dragged?null:hit(e);
+    hover=target?.section??-1;
+    renderer.domElement.style.cursor=down?'grabbing':target?'pointer':'grab';
   });
   renderer.domElement.addEventListener('pointerup',e=>{
     if(down&&e.pointerId===down.id&&!dragged&&!dialog.open){
-      const i=hit(e);if(i>=0)window.pondUI.selectSection(i);
+      const target=hit(e);
+      if(target?.note)window.pondSound.playLotus(target.note);
+      else if(target)window.pondUI.selectSection(target.section);
     }
     pointerCount=Math.max(0,pointerCount-1);
     if(!pointerCount){down=null;dragged=false;}
