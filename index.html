@@ -29,12 +29,13 @@ dialog::backdrop{background:#123f4c38;backdrop-filter:blur(7px)}
 .lotus{display:none;position:absolute;top:0;left:0;pointer-events:auto;background:transparent;border:0;padding:0;border-radius:50%;width:48px;height:48px;touch-action:manipulation}
 .lotus.placed:not([hidden]){display:grid;place-items:center}
 .fallback .lotus::before{content:"";width:14px;height:14px;background:#ffdf83;border-radius:50%;box-shadow:0 -11px #ffeaf3,9px -5px #ffdae6,9px 6px #ffeaf3,0 11px #ffdae6,-9px 6px #ffeaf3,-9px -5px #ffdae6}
-#phrase{position:fixed;z-index:6;top:14%;left:50%;transform:translateX(-50%);background:#fffffff5;color:#163b37;border-radius:24px;padding:9px 16px;font-size:15px;white-space:nowrap;pointer-events:none}
-#phrase a{color:inherit;pointer-events:auto;margin-left:12px;text-underline-offset:3px}
 .fallback #lotuses{inset:24% 9% 34%}
 .fallback #lotuses .lotus{display:grid;place-items:center;transform:translate(-50%,-50%)!important;left:var(--x);top:var(--y);width:48px!important;height:48px!important;background:#f6c4d4;box-shadow:0 5px 0 2px #438657}
 .fallback #status{display:none}
-@media(max-width:600px){.fallback footer{right:16px;bottom:70px}.fallback nav{justify-content:center;gap:0}#phrase{top:76px}}
+@media(max-width:600px){.fallback footer{right:16px;bottom:70px}.fallback nav{justify-content:center;gap:0}}
+body::after{content:"";position:fixed;inset:0;background:#160d0c;opacity:0;z-index:10;pointer-events:none}
+body.departing::after{opacity:1;transition:opacity .4s}
+@media(prefers-reduced-motion:reduce){body.departing::after{opacity:0}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
 </head>
@@ -44,7 +45,6 @@ dialog::backdrop{background:#123f4c38;backdrop-filter:blur(7px)}
 <div id="lotuses" role="group" aria-label="Lotus flowers"></div>
 <p id="status" role="status">Loading…</p>
 </main>
-<div id="phrase" role="status" hidden>Unlocked<a href="lotus.html">Open now</a></div>
 <div class="toolbar"><button class="utility" id="sound" aria-label="Enable pond sounds" title="Enable pond sounds" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4Z"/><path d="m16 9 5 6m0-6-5 6"/></svg></button><button class="utility" id="motion" aria-label="Pause pond animation" title="Pause animation" hidden>Ⅱ</button><button class="utility" id="reset" aria-label="Reset pond view" title="Reset view" hidden>↺</button><button class="utility" id="credits" aria-label="Media credits" title="Media credits">i</button></div>
 <footer><nav aria-label="Explore sections"></nav></footer>
 <dialog id="section-dialog" aria-labelledby="section-title"><div class="modal-head"><button class="close" aria-label="Close section">×</button></div><div class="modal-body"></div></dialog>
@@ -186,20 +186,19 @@ window.pondFailed=()=>{
   const pitches={G5:783.99,A5:880,B5:987.77,C6:1046.50,D6:1174.66,E6:1318.51};
   const melody=['G5','G5','A5','G5','C6','B5'];
   const notes=Object.keys(pitches);
-  const phrase=document.querySelector('#phrase');
-  const skip=phrase.querySelector('a');
   const buttons=[];
   const recent=[];
-  let rainTimer,redirectTimer,unlocking=false;
+  let rainTimer,redirectTimer,fadeTimer,unlocking=false;
   function restoreRain(){
     if(rain)rain.volume=.22;
   }
   window.addEventListener('pageshow',()=>{
     clearTimeout(redirectTimer);
+    clearTimeout(fadeTimer);
     clearTimeout(rainTimer);
     unlocking=false;
     recent.length=0;
-    phrase.hidden=true;
+    document.body.classList.remove('departing');
     restoreRain();
   });
   function soundNote(ctx,note,at,duration,strength=1){
@@ -226,7 +225,11 @@ window.pondFailed=()=>{
     recent.push(note);
     if(recent.length>melody.length)recent.shift();
     unlocking=melody.every((pitch,i)=>recent[i]===pitch);
-    phrase.hidden=!unlocking;
+    if(unlocking){
+      const next=document.createElement('link');
+      next.rel='prefetch';next.href='lotus.html';
+      document.head.append(next);
+    }
     clearTimeout(rainTimer);
     if(!unlocking)rainTimer=setTimeout(restoreRain,10000);
     // Recognition and navigation must work even if the browser refuses audio.
@@ -250,7 +253,10 @@ window.pondFailed=()=>{
         }
       }
     }catch(error){console.warn('Lotus audio unavailable',error);}
-    if(unlocking)redirectTimer=setTimeout(()=>location.assign(skip.href),wait);
+    if(unlocking){
+      fadeTimer=setTimeout(()=>document.body.classList.add('departing'),Math.max(0,wait-400));
+      redirectTimer=setTimeout(()=>location.assign('lotus.html'),wait);
+    }
     if(rain)rain.volume=.035;
   }
   // One button per flower in both the 3D pond and the flat fallback.
