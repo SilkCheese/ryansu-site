@@ -21,7 +21,8 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round;st
 button[aria-pressed=true] .off,button[aria-pressed=false] .on{display:none}
 
 #fade{position:fixed;inset:0;pointer-events:none;background:#000;opacity:0}
-body.travel nav{visibility:hidden}
+#guide{position:fixed;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);border:1px solid #ffffff32;border-radius:24px;background:#101936cb;padding:9px 15px;color:#fff;white-space:nowrap;pointer-events:none;font-size:13px}
+body.travel #guide,body.travel nav{visibility:hidden}
 body.travel canvas{cursor:default}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
@@ -31,6 +32,7 @@ body.travel canvas{cursor:default}
 <canvas></canvas>
 <div id="status" role="status">Loading…</div>
 </main>
+<div id="guide" hidden>Tap each frog to hop across the road</div>
 <nav aria-label="Cabin controls">
 <a href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Pond</a>
 <button id="reset" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
@@ -76,7 +78,7 @@ sound.onclick=()=>{audio??=hearth();enabled=!enabled;syncSound()};
 document.addEventListener('visibilitychange',syncSound);
 try {
   const [THREE,{OrbitControls}]=await Promise.all([import('three'),import('three/addons/controls/OrbitControls.js')]);
-  let cityMode=false,trip=null;
+  let cityMode=false,spaceMode=false,trip=null,revealTime=null;
   const fade=document.querySelector('#fade'),nav=document.querySelector('nav'),backLink=nav.querySelector('a');
   const cabinLabel=document.querySelector('main').getAttribute('aria-label');
   const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(41,1,.12,100);
@@ -343,12 +345,12 @@ try {
       block(city,j*26.1,-.035,k*28,44,.08,35,snowTop);
       block(city,j*31,-.18,0,25,.23,8,sidewalk);
       block(city,j*31,-.03,0,25,.12,8,snowTop);
-      for(let i=0;i<7;i++){
+      if(k===1)for(let i=0;i<7;i++){
         block(city,j*4.37,-.277,k*(4.1+i*.94),1.68,.024,.43,stripe);
       }
       for(let i=0;i<7;i++)block(city,j*(6.65+3.2*i),-.275,k*7,1.6,.028,.09,line);
     }
-    for(let i=0;i<10;i++)block(city,0,-.275,k*(11.7+i*3),.10,.028,1.4,line);
+    for(let i=k<0?1:0;i<10;i++)block(city,0,-.275,k*(11.7+i*3),.10,.028,1.4,line);
   }
   // Simple warm shop windows, striped canopies and flat snowy roofs.
   const wallsNight=[0x9c4e45,0x37637c,0x735884,0x477472,0x966049,0x525887];
@@ -460,6 +462,240 @@ try {
     snowfall(citySnow,time);
     for(const {g,x,v} of traffic)g.position.x=((x+v*time+22)%44+44)%44-22;
   }
+  // Four stepping paths share the city's two actual traffic lanes.
+  const laneZ=[.64,-2.24,-5.46,-8.45,-11.63];
+  const level=[0,0,-.32,-.32,-.07];
+  const pads=[],tiles=[],space=new THREE.Group();
+  scene.add(space);space.visible=false;
+  block(city,0,-.153,-12.24,8.22,.28,3.48,curb);
+  block(city,0,-.025,-12.24,8.22,.07,3.48,snowTop);
+  const paint=solid(0x9eb3d0),tileEdge=solid(0xe7f4ff),clear=solid(0x92e8bc);
+  frogs.forEach((f,i)=>{
+    f.x=(i-1.5)*2.33;
+    f.origin=f.base.position.clone();
+    f.row=0;f.move=null;
+    for(let row=1;row<4;row++){
+      const z=laneZ[row];
+      if(row===1)block(city,f.x,.088,z,2.14,.012,2.22,paint);
+      else{
+        block(city,f.x,-.277,z,2.14,.02,2.62,solid(0x3a4863));
+        for(const dz of [-.99,.99])block(city,f.x,-.262,z+dz,1.84,.013,.23,stripe);
+      }
+    }
+    const pad=block(city,f.x,.019,laneZ[4],2.13,.017,1.89,tileEdge);
+    pads.push(pad);
+    const arrow=sub(city,f.x,0,0);
+    for(const side of [-1,1])block(arrow,side*.18,0,0,.5,.026,.14,lit).rotation.y=-side*.58;
+    tiles.push(arrow);
+  });
+  let playing=false,pan=null,launch=null;
+  const guide=document.querySelector('#guide');
+  const gameAim=new THREE.Vector3(0,.14,-5);
+  function gameDistance(){return Math.max(16.6,12.7/camera.aspect)}
+  function setGameView(){
+    controls.target.copy(gameAim);
+    camera.position.copy(gameAim).addScaledVector(new THREE.Vector3(0,.862,.507),gameDistance());
+  }
+  function focusRoad(){
+    playing=true;guide.hidden=true;
+    controls.enableDamping=false;controls.update();controls.enableDamping=true;
+    const a=new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
+    pan={a,at:controls.target.clone(),t:0};
+    controls.enabled=false;
+    if(reduced.matches){pan=null;home();controls.enabled=true}
+  }
+  function panToRoad(dt){
+    const {a,at}=pan,u=smooth((pan.t+=dt)/.86);
+    controls.target.lerpVectors(at,gameAim,u);
+    camera.position.setFromSphericalCoords(a.radius+(gameDistance()-a.radius)*u,
+        a.phi+(.532-a.phi)*u,a.theta*(1-u)).add(controls.target);
+    camera.lookAt(controls.target);
+    if(u===1){pan=null;controls.enabled=true;controls.update()}
+  }
+  function step(i){
+    if(trip||launch||!cityMode)return;
+    const f=frogs[i];
+    if(f.row===4||f.move)return;
+    if(!animate)setAnimation(true);
+    if(!playing)focusRoad();
+    f.move={to:f.row+1,t:0,duration:.34};
+    dirty=true;
+  }
+  window.addEventListener('keydown',e=>{
+    if(/^([1-4])$/.test(e.key)&&!e.repeat&&!e.metaKey&&!e.altKey&&!e.ctrlKey&&cityMode){
+      e.preventDefault();step(+e.key-1);
+    }
+  });
+  function crossing(dt){
+    if(pan)panToRoad(dt);
+    if(launch){liftOff(dt);return}
+    frogs.forEach((f,i)=>{
+      const {base,model,shadow,move}=f;
+      let h=0,turn=f.row===0||f.row===4?0:1;
+      if(move){
+        const u=Math.min(1,(move.t+=dt)/move.duration),p=smooth(u);
+        const retry=move.to===0;
+        h=reduced.matches?0:4*u*(1-u)*(retry?2.45:1.32);
+        if(f.row===0)turn=p;
+        if(move.to===4||retry)turn=1-p;
+        base.position.z=laneZ[f.row]+(laneZ[move.to]-laneZ[f.row])*p;
+        base.position.y=level[f.row]+(level[move.to]-level[f.row])*p;
+        if(u===1){f.row=move.to;f.move=null}
+      }
+      // Only a landed frog occupies a lane. A hit returns this frog alone.
+      if(!f.move&&(f.row===2||f.row===3)&&traffic.some(c=>
+        c.g.position.z===laneZ[f.row]&&Math.abs(c.g.position.x-f.x)<2.66)){
+        f.move={to:0,t:0,duration:.52};
+      }
+      model.position.y=.09+h;
+      model.rotation.y=f.heading*(1-turn)+PI*turn+.045*sin(time+i);
+      model.rotation.x=turn*.13+.02*sin(time+i);
+      shadow.scale.x=.97-h*.18;
+      const arrow=tiles[i];
+      arrow.visible=playing&&!f.move&&f.row<4;
+      if(arrow.visible){
+        arrow.position.z=laneZ[f.row+1];
+        arrow.position.y=level[f.row+1]+.13;
+      }
+      pads[i].material=f.row===4?clear:tileEdge;
+    });
+    if(frogs.every(f=>f.row===4)){
+      launch={t:0,from:camera.position.clone(),at:controls.target.clone()};
+      controls.enabled=false;document.body.classList.add('travel');
+      canvas.style.cursor='default';
+    }
+  }
+  function liftOff(dt){
+    const t=launch.t+=dt,short=reduced.matches;
+    const lift=short ? .35 : 2.26;
+    if(t<lift+.4){
+      if(!short){
+        const u=smooth(t/.86);
+        const d=Math.max(10,10.65/camera.aspect);
+        const destination=new THREE.Vector3(0,2.42+.29*d,laneZ[4]+d);
+        controls.target.lerpVectors(launch.at,new THREE.Vector3(0,1.35,laneZ[4]),u);
+        camera.position.lerpVectors(launch.from,destination,u);
+        camera.lookAt(controls.target);
+        frogs.forEach(({model,shadow},i)=>{
+          const a=Math.max(0,t-.98-i*.095);
+          model.scale.y=1-.22*sin(PI*smooth((t-.73-i*.095)/.25));
+          model.position.y=.09+(1.55*d)*a*(1-.18*a);
+          model.rotation.z=a*(i%2?1:-1)*.43;
+          shadow.scale.x=.97*(1-smooth(a/.46));
+        });
+      }
+      fade.style.opacity=smooth((t-lift)/.4);
+    }else{
+      fade.style.opacity=1;
+      history.pushState(null,'','#space');
+      placeSpace();revealTime=0;
+    }
+  }
+  // A sparse three-dimensional sky, with the same four models inside bubble helmets.
+  const deep=0x080e28,porcelain=0xe9f1ff,seal=0x304064;
+  const starColors=[solid(0x849aca),solid(0xfff0c6),solid(0xbadbff),white];
+  const sparks=[];
+  let seed=73;
+  function rand(){seed=(1664525*seed+1013904223)>>>0;return seed/4294967296}
+  for(let i=0;i<680;i++){
+    const a=rand()*2*PI,b=rand()*2-1,d=34+rand()*22,r=d*Math.sqrt(1-b*b);
+    const size=(i%22===0?2.1:.36+rand()*.96);
+    const star=mesh(space,starColors[i%4],[r*sin(a),d*b,r*cos(a)],[size,size,size],flakeGeometry);
+    star.castShadow=false;
+    if(i%22===0){
+      for(const [x,y] of [[.23,.033],[.034,.28]])mesh(star,star.material,[0,0,0],[x,y,.028],faceted).castShadow=false;
+      sparks.push(star);
+    }
+  }
+  const planet=sub(space,9.6,5.7,-15);
+  planet.rotation.z=.35;
+  const globe=new THREE.SphereGeometry(1,16,10);
+  function ball(parent,colour,pos,size,geo=globe){
+    const o=mesh(parent,material(colour),pos,size,geo);o.castShadow=o.receiveShadow=false;return o;
+  }
+  ball(planet,0xf49562,[0,0,0],[2.76,2.65,2.76]);
+  planet.rotation.x=.18;
+  for(const [inner,outer,c] of [[3.35,4.47,0xffd4a6],[4.65,4.83,0xf59d94]]){
+    const m=solid(c);m.side=THREE.DoubleSide;
+    const ring=ball(planet,m,[0,0,0],[1,1,1],new THREE.RingGeometry(inner,outer,32));
+    ring.rotation.x=-PI/2;
+    if(!renderer)ball(planet,m,[0,0,0],[1,1,1],ring.geometry).rotation.x=PI/2;
+  }
+  const lunar=sub(space,-9.5,4.75,-12);
+  ball(lunar,0xaaa5db,[0,0,0],[1.53,1.53,1.53],orb);
+  for(const [x,y,r] of [[-.36,.42,.32],[.53,-.49,.42],[.82,.43,.19],[-.67,-.52,.18]]){
+    const z=Math.sqrt(1.53**2-x*x-y*y);
+    const crater=ball(lunar,0x827ab1,[x,y,z],[r,r,.059],faceted);
+    crater.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),new THREE.Vector3(x,y,z).normalize());
+  }
+  // Faceted ocean and land on a curved horizon below the astronauts.
+  const earth=sub(space,0,-25,-15);
+  const world=new THREE.IcosahedronGeometry(1,7),positions=world.attributes.position;
+  const ocean=[0x397aca,0x418ee1,0x4a97dc],land=[0x58c3b5,0x65d3b2];
+  const palette=new Map();
+  for(let j=0;j<positions.count;j+=3){
+    const x=positions.getX(j),y=positions.getY(j),z=positions.getZ(j);
+    const n=sin(8*x+4*y)+cos(13*z-6*x)+.7*sin(12*y+8*z);
+    const key=n>.77?land[j%2]:ocean[(j/3)%3];
+    if(!palette.has(key))palette.set(key,[]);
+    for(let k=j;k<j+3;k++)palette.get(key).push(positions.getX(k),positions.getY(k),positions.getZ(k));
+  }
+  for(const [col,points] of palette){
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(points,3));geo.computeVertexNormals();
+    ball(earth,col,[0,0,0],[18.8,18.8,18.8],geo);
+  }
+  const shell=new THREE.SphereGeometry(1,16,10,0,Math.PI*2,0,1.63);
+  const glassSkin=new THREE.MeshBasicMaterial({color:0x9fe5ff,transparent:true,opacity:.115,depthWrite:false});
+  const rim=new THREE.TorusGeometry(.965,.061,6,20);
+  frogs.forEach((f,i)=>{
+    const helmet=sub(f.model,0,1.025,.115);
+    f.helmet=helmet;helmet.visible=false;
+    const hood=ball(helmet,porcelain,[0,0,0],[1.01,.94,.96],shell);
+    hood.rotation.x=-PI/2;
+    const edge=ball(helmet,seal,[0,0,.145],[1.02,1,.96],rim);
+    edge.scale.y=.945;
+    ball(helmet,porcelain,[0,0,.245],[1.02,.945,.96],rim);
+    if(renderer)ball(helmet,glassSkin,[0,0,.19],[.986,.905,.98]);
+    for(const s of [-1,1]){
+      for(const [x,r,c] of [[1,.315,seal],[1.087,.25,porcelain],[1.16,.135,colors[i]]]){
+        const ear=mesh(helmet,material(c),[s*x,0,.03],[r,.126,r],disc);ear.rotation.z=PI/2;
+      }
+    }
+    for(const [x,y,z,w] of [[-.43,.64,.73,.19],[-.685,.45,.715,.062]]){
+      const glint=ball(helmet,white,[x,y,z],[w,.05,.036],faceted);
+      glint.rotation.z=.5;
+    }
+    oval(helmet,0,-.625,-.06,.81,.15,.78,porcelain);
+    oval(helmet,0,-.737,-.06,.77,.091,.74,seal);
+    helmet.traverse(o=>{if(o.isMesh){o.userData.index=i}});
+  });
+  function drift(){
+    earth.rotation.y=time*.026;planet.rotation.z=.32+.06*sin(time*.14);
+    sparks.forEach((s,i)=>s.scale.setScalar(1.8+.55*sin(1.7*time+i*2)));
+    frogs.forEach(({base,model,jump,heading},i)=>{
+      const side=i%2?1:-1,phase=i*1.61+time*.58,top=i<2;
+      const spin=smooth((time-jump)/1.24);
+      base.position.set(side*(top?2.08:1.86)+.26*cos(phase*.83),
+        (top?1.1:-1.97)+.23*sin(phase)+side*.24,.62*sin(phase*.67)+(top?-.46:.68));
+      model.position.y=.09;
+      model.rotation.set(.11*sin(phase),heading+.28*sin(phase*.75)+2*PI*spin,
+        side*(top?-.24:.21)+.135*cos(phase));
+    });
+  }
+  function placeSpace(){
+    place(false);
+    spaceMode=space.visible=true;cabin.visible=false;glow.visible=false;
+    scene.background.setHex(deep);
+    fill.color.setHex(0xd2dcff);fill.groundColor.setHex(0xa4a5e7);
+    sun.color.setHex(0xfff1d5);sun.intensity=2.45;
+    frogs.forEach(f=>{f.shadow.visible=false;f.helmet.visible=true});
+    document.title='In orbit · Ryan Su';
+    document.querySelector('main').setAttribute('aria-label','Four frogs floating in space. Drag to look around or tap a frog to spin it.');
+    nav.setAttribute('aria-label','Space controls');
+    sound.hidden=true;backLink.lastChild.textContent='City';backLink.href='#city';
+    drift();home();
+  }
   // The same meshes can be drawn with a small depth buffer on WebGL-disabled devices.
   function softwareView(){
     const ctx=canvas.getContext('2d',{alpha:false});
@@ -490,7 +726,7 @@ try {
     }
     const pool=new WeakMap(),frustum=new THREE.Frustum(),vp=new THREE.Matrix4();
     function render(){
-      pixels.fill(cityMode||path.visible?0xff361910:0xff5d4734);zBuffer.fill(2);
+      pixels.fill(spaceMode?0xff280e08:cityMode||path.visible?0xff361910:0xff5d4734);zBuffer.fill(2);
       scene.updateMatrixWorld();camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       const k=h*camera.projectionMatrix.elements[5]/2;
@@ -548,14 +784,15 @@ try {
   const cpu=renderer?null:softwareView();
   let dirty=true,time=0,last=0,first=true;
   function lens(){
-    camera.fov=cityMode?(camera.aspect<.82?61:53):(camera.aspect<.82?50:41);
+    camera.fov=spaceMode?49:cityMode?(camera.aspect<.82?61:53):(camera.aspect<.82?50:41);
     camera.updateProjectionMatrix();
     controls.minDistance=cityMode?5:5.5;
-    controls.maxDistance=cityMode?Math.max(18,9/camera.aspect):Math.max(23,15/camera.aspect);
-    controls.maxPolarAngle=cityMode?PI*.49:PI*.508;
+    controls.maxDistance=spaceMode?Math.max(18,10/camera.aspect):cityMode?Math.max(20,14/camera.aspect):Math.max(23,15/camera.aspect);
+    controls.maxPolarAngle=spaceMode?PI*.83:cityMode?PI*.49:PI*.508;
   }
   function home(){
-    if(trip&&!cityMode)return;
+    if(trip&&!cityMode||launch)return;
+    if(pan){pan=null;controls.enabled=true}
     lens();
     // Consume remaining orbit momentum before restoring the starting view.
     controls.enableDamping=false;
@@ -566,8 +803,12 @@ try {
     controls.target.copy(aim);
     if(cityMode){
       controls.target.set(0,1.98,0);
-      const d=Math.max(11.2,7.35/camera.aspect);
-      camera.position.set(0,1.98+.133*d,d);
+      const d=Math.max(11.2,11.36/camera.aspect);
+      camera.position.set(0,1.98+.157*d,d);
+      if(playing)setGameView();
+    }else if(spaceMode){
+      controls.target.set(0,.35,0);
+      camera.position.set(0,.35,Math.max(10.65,8.8/camera.aspect));
     }
     controls.update();dirty=true;
   }
@@ -577,7 +818,7 @@ try {
     camera.aspect=w/h;
     lens();
     if(renderer)renderer.setSize(w,h,false);else cpu.resize(w,h);
-    if(first||changedOrientation&&!trip){home();first=false}
+    if(first||(changedOrientation||playing||spaceMode)&&!trip&&!launch){home();first=false}
     dirty=true;
   }
   resize();window.addEventListener('resize',resize);
@@ -594,9 +835,21 @@ try {
   function hit(e){
     pointer.set(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight);
     ray.setFromCamera(pointer,camera);
-    if(trip)return;
-    const hitFrog=ray.intersectObjects(targets,false)[0];
-    if(!cityMode&&front.visible&&camera.position.z<8.1){
+    if(trip||launch||revealTime!==null)return;
+    const hitFrog=ray.intersectObjects(spaceMode?frogs.map(f=>f.model):targets,spaceMode)[0];
+    if(cityMode){
+      // Enlarge touch targets a little, but never choose a neighbouring column.
+      if(hitFrog)return hitFrog.object.userData.index;
+      let found,best=Infinity;
+      frogs.forEach(({base,model},i)=>{
+        const centre=base.position.clone();centre.y+=model.position.y+.64;
+        const distance=ray.ray.distanceToPoint(centre);
+        const unit=camera.position.distanceTo(centre)*2*Math.tan(camera.fov*PI/360)/innerHeight;
+        if(distance<best&&distance<Math.max(1.12,Math.min(1.3,21*unit))){best=distance;found=i}
+      });
+      return found;
+    }
+    if(!spaceMode&&!cityMode&&front.visible&&camera.position.z<8.1){
       const door=ray.intersectObject(hinge,true)[0];
       if(door&&(!hitFrog||door.distance<hitFrog.distance)){
         const first=ray.intersectObject(cabin,true).find(item=>{
@@ -619,12 +872,25 @@ try {
     if(!trip&&start&&e.pointerId===start.pointerId&&e.button===0&&Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)<7){
       const i=hit(e);
       if(i==='door')walkOutside();
+      else if(i!==undefined&&cityMode)step(i);
       else if(animate&&i!==undefined)frogs[i].jump=time;
     }
     start=null;
   });
   const relative=new THREE.Vector3();
   function place(inCity){
+    spaceMode=space.visible=false;
+    guide.hidden=!inCity;
+    playing=false;pan=launch=null;revealTime=null;
+    tiles.forEach(o=>o.visible=false);
+    pads.forEach(o=>o.material=tileEdge);
+    for(const f of frogs){
+      f.row=0;f.move=null;
+      f.helmet.visible=false;f.shadow.visible=true;f.shadow.scale.x=.97;
+      f.model.rotation.set(0,f.heading,0);f.model.scale.setScalar(1);f.model.position.y=.09;
+      if(inCity)f.base.position.set(f.x,0,laneZ[0]);
+      else f.base.position.copy(f.origin);
+    }
     cityMode=inCity;city.visible=inCity;cabin.visible=!inCity;
     path.visible=false;hinge.rotation.y=0;
     scene.background.setHex(inCity?sky:0x34475d);
@@ -641,7 +907,7 @@ try {
     enabled=false;syncSound();
     document.title=inCity?'Snowy city · Ryan Su':'Winter cabin · Ryan Su';
     nav.setAttribute('aria-label',inCity?'City controls':'Cabin controls');
-    document.querySelector('main').setAttribute('aria-label',inCity?'The four frogs in a snowy city at night. Drag to rotate, scroll or pinch to zoom.':cabinLabel);
+    document.querySelector('main').setAttribute('aria-label',inCity?'Tap a frog or press 1 to 4 from left to right to hop one tile. Get all four across the road. Drag to rotate, scroll or pinch to zoom.':cabinLabel);
     backLink.lastChild.textContent=inCity?'Cabin':'Pond';
     backLink.href=inCity?'lotus.html':'./';
     home();
@@ -690,21 +956,29 @@ try {
   function restore(){
     trip=null;controls.enabled=true;fade.style.opacity=0;
     document.body.classList.remove('travel');
-    place(location.hash==='#city');
+    if(location.hash==='#space')placeSpace();else place(location.hash==='#city');
   }
   window.addEventListener('popstate',restore);
-  if(location.hash==='#city')restore();
+  if(location.hash==='#city'||location.hash==='#space')restore();
   function draw(now){
     if(now-last<(cpu?40:16))return;
     const delta=Math.min(.07,(now-last)*.001);last=now;
-    if(trip)travel(delta);else controls.update();
-    if(!dirty&&!animate&&!trip)return;
+    if(trip)travel(delta);else if(!pan&&!launch&&revealTime===null)controls.update();
+    if(!dirty&&!animate&&!trip&&!launch&&revealTime===null)return;
+    if(revealTime!==null){
+      revealTime+=delta;
+      fade.style.opacity=1-smooth(revealTime/.74);
+      if(revealTime>=.74){
+        revealTime=null;controls.enabled=true;document.body.classList.remove('travel');
+      }
+    }
     dirty=false;
     // Cut away only walls between the viewer and the centre of the room.
     for(const {g,normal} of walls)g.visible=(trip&&g===front)||relative.subVectors(camera.position,g.position).dot(normal)>.42;
     stove.visible=!trip&&(back.visible||camera.position.y>9);
     if(animate)time+=delta;
-    if(cityMode)cityTick();
+    if(cityMode){cityTick();crossing(animate?delta:0)}
+    if(spaceMode)drift();
     for(const {o,x,y,rate} of snow){
       o.position.x=x+.14*sin(time*.52+y);
       o.position.y=7-(y+rate*time)%6;
@@ -714,7 +988,7 @@ try {
       o.rotation.z=.11*sin(time*3.2+i*1.4);
     });
     glow.intensity=16+1.3*sin(time*5)+.9*sin(time*7.5);
-    frogs.forEach(({model,heading,shadow,jump},i)=>{
+    if(!cityMode&&!spaceMode)frogs.forEach(({model,heading,shadow,jump},i)=>{
       const age=time-jump;
       const hop=age<.54?2.8*(age/.54)*(1-age/.54):0;
       model.position.y=.09+hop;
