@@ -159,6 +159,17 @@ try {
         block(g,(width/2+right)/2,y,0,width/2-right,.984,.32,wood);
       }else block(g,0,y,0,width,.984,.32,wood);
     }
+    // Dark wood behind the seams keeps the sky visible only through the window.
+    const backing=solid(0x563726);
+    if(windowX===null)block(g,0,4.5,-.17,width,9,.04,backing);
+    else{
+      block(g,0,1,-.17,width,2,.04,backing);
+      block(g,0,7.5,-.17,width,3,.04,backing);
+      for(const k of [-1,1]){
+        const edge=windowX+k*2.13,corner=k*width/2;
+        block(g,(edge+corner)/2,4,-.17,Math.abs(edge-corner),4,.04,backing);
+      }
+    }
     block(g,0,.17,.16,width,.34,.18,0x613620);
     block(g,0,8.82,.08,width,.4,.5,0x553421);
     if(windowX!==null){
@@ -200,9 +211,9 @@ try {
   block(stove,0,1.58,-.49,4.04,2.78,.35,0x342d2c);
   block(stove,0,1.43,-.26,3.12,2.33,.19,solid(0x301e1a));
   for(const k of [-1,1])block(stove,k*1.82,1.53,.22,.67,2.46,1.69,0x786e67);
-  block(stove,0,2.99,.22,4.31,.61,1.69,0x8b8078);
+  block(stove,0,2.99,.22,4.33,.61,1.73,0x8b8078);
   block(stove,0,3.42,.3,4.72,.26,1.94,0x552e1d);
-  block(stove,0,6.29,-.06,3.46,5.5,1.26,0x776c65);
+  block(stove,0,6.29,-.05,3.46,5.5,1.20,0x776c65);
   for(const k of [-1,1]){
     const log=mesh(stove,mat(0x4e2c1e),[0,.51,.64+k*.23],[.204,1.16,.204],new THREE.CylinderGeometry(1,1,2,6));
     log.rotation.z=PI/2;log.rotation.y=k*.16;
@@ -229,7 +240,7 @@ try {
   const flakeGeometry=new THREE.OctahedronGeometry(.05,0),white=solid(0xe2eeff);
   function winter(parent,x){
     const view=new THREE.Group();view.position.x=x;parent.add(view);
-    block(view,0,2.9,-8,18,14,.1,solid(0x779cc4));
+    block(view,0,4,-8,26,9.5,.1,solid(0x779cc4));
     block(view,0,.87,-4.9,18,.36,9.2,solid(0xbcd5e9));
     const tree=solid(0x365b65),cap=solid(0xd6e5f3);
     for(const [tx,tz,h] of [[-2.5,-5.6,3.6],[.54,-6,2.7],[2.85,-3.9,4.2]]){
@@ -325,18 +336,24 @@ try {
   const cpu=renderer?null:softwareView();
   let dirty=true,time=0,last=0,first=true;
   function home(){
-    camera.position.copy(aim).addScaledVector(originalDirection,Math.max(14.7,11.6/camera.aspect));
+    // Consume remaining orbit momentum before restoring the starting view.
+    controls.enableDamping=false;
+    controls.update();
+    controls.enableDamping=true;
+    const direction=camera.aspect<.82?new THREE.Vector3(0,.68,1).normalize():originalDirection;
+    camera.position.copy(aim).addScaledVector(direction,Math.max(14.7,11.6/camera.aspect));
     controls.target.copy(aim);
     controls.update();dirty=true;
   }
   function resize(){
     const w=innerWidth,h=Math.max(1,innerHeight);
+    const changedOrientation=(camera.aspect<.82)!==(w/h<.82);
     camera.aspect=w/h;
     camera.fov=camera.aspect<.82?50:41;
     camera.updateProjectionMatrix();
     controls.maxDistance=Math.max(23,15/camera.aspect);
     if(renderer)renderer.setSize(w,h,false);else cpu.resize(w,h);
-    if(first){home();first=false}
+    if(first||changedOrientation){home();first=false}
     dirty=true;
   }
   resize();window.addEventListener('resize',resize);
