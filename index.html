@@ -170,35 +170,47 @@ window.pondFailed=()=>{
     if(!desired||!activated||document.hidden||failed)return;
     croakTimer=setTimeout(()=>{croak();scheduleCroak();},16000+Math.random()*16000);
   }
-  const pitches={B4:493.88,E5:659.26,'F#5':739.99,G5:783.99,A5:880,B5:987.77};
-  const melody=['B4','E5','G5','F#5','E5','B5','A5','F#5'];
+  // Clockwise from the lotus between the purple and red frogs.
+  const pitches={G4:392,A4:440,B4:493.88,C5:523.25,D5:587.33,E5:659.26};
+  const melody=['G4','G4','A4','G4','C5','B4'];
   const recent=[];
   let unlocking=false;
   window.addEventListener('pageshow',()=>{unlocking=false;recent.length=0;});
+  function soundNote(ctx,note,at,duration){
+    const tone=ctx.createOscillator(),volume=ctx.createGain();
+    tone.type='triangle';
+    tone.frequency.value=pitches[note];
+    volume.gain.setValueAtTime(0,at);
+    volume.gain.linearRampToValueAtTime(.18,at+.008);
+    volume.gain.exponentialRampToValueAtTime(.08,at+duration*.7);
+    volume.gain.exponentialRampToValueAtTime(.0001,at+duration);
+    tone.connect(volume);
+    volume.connect(ctx.destination);
+    tone.onended=()=>{tone.disconnect();volume.disconnect();};
+    tone.start(at);
+    tone.stop(at+duration+.01);
+  }
   function playLotus(note){
     if(unlocking)return;
     unlockAudio();
     const ctx=croakContext;
-    if(ctx){
-      const now=ctx.currentTime;
-      const tone=ctx.createOscillator(),volume=ctx.createGain();
-      tone.type='triangle';
-      tone.frequency.value=pitches[note];
-      volume.gain.setValueAtTime(0,now);
-      volume.gain.linearRampToValueAtTime(.18,now+.008);
-      volume.gain.exponentialRampToValueAtTime(.0001,now+.85);
-      tone.connect(volume);
-      volume.connect(ctx.destination);
-      tone.onended=()=>{tone.disconnect();volume.disconnect();};
-      tone.start(now);
-      tone.stop(now+.86);
-    }
+    if(ctx)soundNote(ctx,note,ctx.currentTime,.36);
     recent.push(note);
     if(recent.length>melody.length)recent.shift();
     if(melody.every((pitch,i)=>recent[i]===pitch)){
       unlocking=true;
-      // Let the last note ring before leaving the pond.
-      setTimeout(()=>location.assign('lotus.html'),650);
+      // Replay the phrase in rhythm, regardless of the visitor's timing.
+      let delay=.55;
+      if(ctx){
+        const start=ctx.currentTime;
+        const beats=[.75,.25,1,1,1,2];
+        melody.forEach((pitch,i)=>{
+          const length=beats[i]*.44;
+          soundNote(ctx,pitch,start+delay,length*.94);
+          delay+=length;
+        });
+      }
+      setTimeout(()=>location.assign('lotus.html'),delay*1000);
     }
   }
   window.pondSound={croak,playLotus};
@@ -529,10 +541,10 @@ try {
     });
     lotusFlowers.push({group,x,z,phase});
   }
-  // Pitches ascend across each pair of flowers in the default camera view.
-  lotus(-7,-4.8,.62,8,'B4');lotus(-.4,-5.5,.7,4,'E5');
-  lotus(-6.4,.4,.85,0,'F#5');lotus(5.9,.2,.95,2,'G5');
-  lotus(1,5.8,.8,6,'A5');lotus(6.6,5.2,.65,10,'B5');
+  // Clockwise from the near centre flower.
+  lotus(1,5.8,.8,6,'G4');lotus(-6.4,.4,.85,0,'A4');
+  lotus(-7,-4.8,.62,8,'B4');lotus(-.4,-5.5,.7,4,'C5');
+  lotus(5.9,.2,.95,2,'D5');lotus(6.6,5.2,.65,10,'E5');
 
   const koi=[];
   const koiWhite=mat(0xfff5df),koiOrange=mat(0xe97d36),koiBlack=mat(0x354645),koiGold=mat(0xe7b75c);
