@@ -177,18 +177,23 @@ window.pondFailed=()=>{
   let unlocking=false;
   window.addEventListener('pageshow',()=>{unlocking=false;recent.length=0;});
   function soundNote(ctx,note,at,duration){
-    const tone=ctx.createOscillator(),volume=ctx.createGain();
-    tone.type='triangle';
-    tone.frequency.value=pitches[note];
-    volume.gain.setValueAtTime(0,at);
-    volume.gain.linearRampToValueAtTime(.18,at+.008);
-    volume.gain.exponentialRampToValueAtTime(.08,at+duration*.7);
-    volume.gain.exponentialRampToValueAtTime(.0001,at+duration);
-    tone.connect(volume);
-    volume.connect(ctx.destination);
-    tone.onended=()=>{tone.disconnect();volume.disconnect();};
-    tone.start(at);
-    tone.stop(at+duration+.01);
+    // A soft struck note with a quiet octave that decays before the fundamental.
+    for(const harmonic of [1,2]){
+      const tone=ctx.createOscillator(),volume=ctx.createGain();
+      const level=harmonic===1 ? .19 : .038;
+      const end=at+duration/(harmonic===1?1:2);
+      tone.type='sine';
+      tone.frequency.value=pitches[note]*harmonic;
+      volume.gain.setValueAtTime(0,at);
+      volume.gain.linearRampToValueAtTime(level,at+.008);
+      volume.gain.exponentialRampToValueAtTime(level*.3,end-.055);
+      volume.gain.exponentialRampToValueAtTime(.0001,end);
+      tone.connect(volume);
+      volume.connect(ctx.destination);
+      tone.onended=()=>{tone.disconnect();volume.disconnect();};
+      tone.start(at);
+      tone.stop(end+.01);
+    }
   }
   function playLotus(note){
     if(unlocking)return;
@@ -200,17 +205,18 @@ window.pondFailed=()=>{
     if(melody.every((pitch,i)=>recent[i]===pitch)){
       unlocking=true;
       // Replay the phrase in rhythm, regardless of the visitor's timing.
-      let delay=.55;
+      let delay=1;
       if(ctx){
         const start=ctx.currentTime;
-        const beats=[.75,.25,1,1,1,2];
+        // "Hap-py" shares one beat. Hold "you" for two.
+        const beats=[2/3,1/3,1,1,1,2];
         melody.forEach((pitch,i)=>{
-          const length=beats[i]*.44;
-          soundNote(ctx,pitch,start+delay,length*.94);
+          const length=beats[i]*.60;
+          soundNote(ctx,pitch,start+delay,length*.92);
           delay+=length;
         });
       }
-      setTimeout(()=>location.assign('lotus.html'),delay*1000);
+      setTimeout(()=>location.assign('lotus.html'),(delay+.15)*1000);
     }
   }
   window.pondSound={croak,playLotus};
