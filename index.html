@@ -28,9 +28,7 @@ dialog::backdrop{background:#123f4c38;backdrop-filter:blur(7px)}
 #lotuses{position:absolute;inset:0;pointer-events:none}
 .lotus{display:none;position:absolute;top:0;left:0;pointer-events:auto;background:transparent;border:0;padding:0;border-radius:50%;width:48px;height:48px;touch-action:manipulation}
 .lotus.placed:not([hidden]){display:grid;place-items:center}
-.lotus span{display:none;font:600 13px/24px Arial,sans-serif;background:#fffffff2;color:#163b37;width:24px;border-radius:50%;box-shadow:0 1px 5px #102d3333}
-.lotus:is(:hover,:focus-visible) span,.playing .lotus span,.fallback .lotus span{display:block}
-.lotus.active span{color:white;background:#143b38;outline:2px solid white}
+.fallback .lotus::before{content:"";width:14px;height:14px;background:#ffdf83;border-radius:50%;box-shadow:0 -11px #ffeaf3,9px -5px #ffdae6,9px 6px #ffeaf3,0 11px #ffdae6,-9px 6px #ffeaf3,-9px -5px #ffdae6}
 #phrase{position:fixed;z-index:6;top:14%;left:50%;transform:translateX(-50%);background:#fffffff5;color:#163b37;border-radius:24px;padding:9px 16px;font-size:15px;white-space:nowrap;pointer-events:none}
 #phrase a{color:inherit;pointer-events:auto;margin-left:12px;text-underline-offset:3px}
 .fallback #lotuses{inset:24% 9% 34%}
@@ -46,7 +44,7 @@ dialog::backdrop{background:#123f4c38;backdrop-filter:blur(7px)}
 <div id="lotuses" role="group" aria-label="Lotus flowers"></div>
 <p id="status" role="status">Loading…</p>
 </main>
-<div id="phrase" role="status" hidden><span></span><a href="lotus.html" hidden>Open now</a></div>
+<div id="phrase" role="status" hidden>Unlocked<a href="lotus.html">Open now</a></div>
 <div class="toolbar"><button class="utility" id="sound" aria-label="Enable pond sounds" title="Enable pond sounds" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4Z"/><path d="m16 9 5 6m0-6-5 6"/></svg></button><button class="utility" id="motion" aria-label="Pause pond animation" title="Pause animation" hidden>Ⅱ</button><button class="utility" id="reset" aria-label="Reset pond view" title="Reset view" hidden>↺</button><button class="utility" id="credits" aria-label="Media credits" title="Media credits">i</button></div>
 <footer><nav aria-label="Explore sections"></nav></footer>
 <dialog id="section-dialog" aria-labelledby="section-title"><div class="modal-head"><button class="close" aria-label="Close section">×</button></div><div class="modal-body"></div></dialog>
@@ -185,24 +183,25 @@ window.pondFailed=()=>{
     croakTimer=setTimeout(()=>{croak();scheduleCroak();},16000+Math.random()*16000);
   }
   // Clockwise from the lotus between the purple and red frogs.
-  const pitches={G4:392,A4:440,B4:493.88,C5:523.25,D5:587.33,E5:659.26};
-  const melody=['G4','G4','A4','G4','C5','B4'];
+  const pitches={G5:783.99,A5:880,B5:987.77,C6:1046.50,D6:1174.66,E6:1318.51};
+  const melody=['G5','G5','A5','G5','C6','B5'];
   const notes=Object.keys(pitches);
   const phrase=document.querySelector('#phrase');
-  const message=phrase.querySelector('span'),skip=phrase.querySelector('a');
+  const skip=phrase.querySelector('a');
   const buttons=[];
   const recent=[];
-  let hideTimer,redirectTimer;
-  function clearPhrase(){
-    phrase.hidden=true;
-    skip.hidden=true;
-    document.body.classList.remove('playing');
-    buttons.forEach(button=>button.classList.remove('active'));
+  let rainTimer,redirectTimer,unlocking=false;
+  function restoreRain(){
     if(rain)rain.volume=.22;
   }
-  let unlocking=false;
-  window.addEventListener('pageshow',()=>{clearTimeout(redirectTimer);clearTimeout(hideTimer);
-    unlocking=false;recent.length=0;clearPhrase();});
+  window.addEventListener('pageshow',()=>{
+    clearTimeout(redirectTimer);
+    clearTimeout(rainTimer);
+    unlocking=false;
+    recent.length=0;
+    phrase.hidden=true;
+    restoreRain();
+  });
   function soundNote(ctx,note,at,duration,strength=1){
     // A soft struck note with a quiet octave that decays before the fundamental.
     for(const harmonic of [1,2]){
@@ -227,14 +226,9 @@ window.pondFailed=()=>{
     recent.push(note);
     if(recent.length>melody.length)recent.shift();
     unlocking=melody.every((pitch,i)=>recent[i]===pitch);
-    clearTimeout(hideTimer);
-    document.body.classList.add('playing');
-    phrase.hidden=false;
-    buttons.forEach(b=>b.classList.toggle('active',b.dataset.note===note));
-    const sequence=recent.map(p=>notes.indexOf(p)+1).join(' · ');
-    message.textContent=unlocking?'Unlocked':sequence+'  —  '+note;
-    skip.hidden=!unlocking;
-    if(!unlocking)hideTimer=setTimeout(clearPhrase,10000);
+    phrase.hidden=!unlocking;
+    clearTimeout(rainTimer);
+    if(!unlocking)rainTimer=setTimeout(restoreRain,10000);
     // Recognition and navigation must work even if the browser refuses audio.
     let wait=450;
     try{
@@ -250,8 +244,8 @@ window.pondFailed=()=>{
             soundNote(ctx,pitch,start+beat*offsets[i],beat*(offsets[i+1]-offsets[i])*.93);
           });
           // Quiet bass notes mark the downbeats under "birth" and "you".
-          soundNote(ctx,130.81,start+beat,beat*2.8,.28);
-          soundNote(ctx,98,start+beat*4,beat*1.85,.28);
+          soundNote(ctx,261.63,start+beat,beat*2.8,.28);
+          soundNote(ctx,196,start+beat*4,beat*1.85,.28);
           wait=3900;
         }
       }
@@ -264,11 +258,9 @@ window.pondFailed=()=>{
   notes.forEach((note,i)=>{
     const b=document.createElement('button');
     b.className='lotus';b.type='button';b.dataset.note=note;
-    b.setAttribute('aria-label','Lotus '+(i+1)+', '+note);
+    b.setAttribute('aria-label','Lotus '+note[0]);
     b.style.setProperty('--x',positions2D[i][0]+'%');
     b.style.setProperty('--y',positions2D[i][1]+'%');
-    const label=document.createElement('span');
-    label.textContent=i+1;b.append(label);
     b.addEventListener('click',()=>playLotus(note));
     document.querySelector('#lotuses').append(b);
     buttons.push(b);
@@ -595,9 +587,9 @@ try {
     lotusFlowers.push({group,x,z,phase,button,size,screen:new THREE.Vector3()});
   }
   // Clockwise from the near centre flower.
-  lotus(1,5.8,.8,6,'G4');lotus(-6.4,.4,.85,0,'A4');
-  lotus(-7,-4.8,.62,8,'B4');lotus(-.4,-5.5,.7,4,'C5');
-  lotus(5.9,.2,.95,2,'D5');lotus(6.6,5.2,.65,10,'E5');
+  lotus(1,5.8,.8,6,'G5');lotus(-6.4,.4,.85,0,'A5');
+  lotus(-7,-4.8,.62,8,'B5');lotus(-.4,-5.5,.7,4,'C6');
+  lotus(5.9,.2,.95,2,'D6');lotus(6.6,5.2,.65,10,'E6');
 
   const koi=[];
   const koiWhite=mat(0xfff5df),koiOrange=mat(0xe97d36),koiBlack=mat(0x354645),koiGold=mat(0xe7b75c);
