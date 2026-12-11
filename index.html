@@ -25,14 +25,28 @@ dialog::backdrop{background:#123f4c38;backdrop-filter:blur(7px)}
 .modal-body{padding:16px 30px 30px;font-size:14px;line-height:1.85}.modal-body h2{font-size:32px;font-weight:500;letter-spacing:-1px;margin:12px 40px 22px 0}.modal-body h3{font-size:15px;font-weight:600;margin:27px 0 12px}.modal-body ul{padding-left:19px}.modal-body li{padding-left:3px;margin:12px 0}.modal-body a{color:#277566;text-underline-offset:4px;text-decoration-thickness:1px}.result{padding:15px 0;border-bottom:1px solid #edf0eb}.result:last-child{border:0}
 @media(max-width:600px){header{top:24px;left:24px}h1{font-size:30px}.toolbar{right:18px;bottom:18px}footer{left:16px;right:190px;bottom:16px}.modal-body{padding:12px 22px 22px}.modal-body h2{font-size:28px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#lotuses{position:absolute;inset:0;pointer-events:none}
+.lotus{display:none;position:absolute;top:0;left:0;pointer-events:auto;background:transparent;border:0;padding:0;border-radius:50%;width:48px;height:48px;touch-action:manipulation}
+.lotus.placed:not([hidden]){display:grid;place-items:center}
+.lotus span{display:none;font:600 13px/24px Arial,sans-serif;background:#fffffff2;color:#163b37;width:24px;border-radius:50%;box-shadow:0 1px 5px #102d3333}
+.lotus:is(:hover,:focus-visible) span,.playing .lotus span,.fallback .lotus span{display:block}
+.lotus.active span{color:white;background:#143b38;outline:2px solid white}
+#phrase{position:fixed;z-index:6;top:14%;left:50%;transform:translateX(-50%);background:#fffffff5;color:#163b37;border-radius:24px;padding:9px 16px;font-size:15px;white-space:nowrap;pointer-events:none}
+#phrase a{color:inherit;pointer-events:auto;margin-left:12px;text-underline-offset:3px}
+.fallback #lotuses{inset:24% 9% 34%}
+.fallback #lotuses .lotus{display:grid;place-items:center;transform:translate(-50%,-50%)!important;left:var(--x);top:var(--y);width:48px!important;height:48px!important;background:#f6c4d4;box-shadow:0 5px 0 2px #438657}
+.fallback #status{display:none}
+@media(max-width:600px){.fallback footer{right:16px;bottom:70px}.fallback nav{justify-content:center;gap:0}#phrase{top:76px}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
 </head>
 <body>
 <header><h1>Ryan Su</h1></header>
 <main id="pond" aria-label="Interactive 3D pond. Select a frog to open a section or a lotus flower to play a note.">
+<div id="lotuses" role="group" aria-label="Lotus flowers"></div>
 <p id="status" role="status">Loading…</p>
 </main>
+<div id="phrase" role="status" hidden><span></span><a href="lotus.html" hidden>Open now</a></div>
 <div class="toolbar"><button class="utility" id="sound" aria-label="Enable pond sounds" title="Enable pond sounds" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4Z"/><path d="m16 9 5 6m0-6-5 6"/></svg></button><button class="utility" id="motion" aria-label="Pause pond animation" title="Pause animation" hidden>Ⅱ</button><button class="utility" id="reset" aria-label="Reset pond view" title="Reset view" hidden>↺</button><button class="utility" id="credits" aria-label="Media credits" title="Media credits">i</button></div>
 <footer><nav aria-label="Explore sections"></nav></footer>
 <dialog id="section-dialog" aria-labelledby="section-title"><div class="modal-head"><button class="close" aria-label="Close section">×</button></div><div class="modal-body"></div></dialog>
@@ -173,17 +187,30 @@ window.pondFailed=()=>{
   // Clockwise from the lotus between the purple and red frogs.
   const pitches={G4:392,A4:440,B4:493.88,C5:523.25,D5:587.33,E5:659.26};
   const melody=['G4','G4','A4','G4','C5','B4'];
+  const notes=Object.keys(pitches);
+  const phrase=document.querySelector('#phrase');
+  const message=phrase.querySelector('span'),skip=phrase.querySelector('a');
+  const buttons=[];
   const recent=[];
+  let hideTimer,redirectTimer;
+  function clearPhrase(){
+    phrase.hidden=true;
+    skip.hidden=true;
+    document.body.classList.remove('playing');
+    buttons.forEach(button=>button.classList.remove('active'));
+    if(rain)rain.volume=.22;
+  }
   let unlocking=false;
-  window.addEventListener('pageshow',()=>{unlocking=false;recent.length=0;});
-  function soundNote(ctx,note,at,duration){
+  window.addEventListener('pageshow',()=>{clearTimeout(redirectTimer);clearTimeout(hideTimer);
+    unlocking=false;recent.length=0;clearPhrase();});
+  function soundNote(ctx,note,at,duration,strength=1){
     // A soft struck note with a quiet octave that decays before the fundamental.
     for(const harmonic of [1,2]){
       const tone=ctx.createOscillator(),volume=ctx.createGain();
-      const level=harmonic===1 ? .19 : .038;
+      const level=strength*(harmonic===1 ? .21 : .035);
       const end=at+duration/(harmonic===1?1:2);
       tone.type='sine';
-      tone.frequency.value=pitches[note]*harmonic;
+      tone.frequency.value=(typeof note==='number'?note:pitches[note])*harmonic;
       volume.gain.setValueAtTime(0,at);
       volume.gain.linearRampToValueAtTime(level,at+.008);
       volume.gain.exponentialRampToValueAtTime(level*.3,end-.055);
@@ -197,41 +224,60 @@ window.pondFailed=()=>{
   }
   function playLotus(note){
     if(unlocking)return;
-    unlockAudio();
-    const ctx=croakContext;
-    if(ctx)soundNote(ctx,note,ctx.currentTime,.36);
     recent.push(note);
     if(recent.length>melody.length)recent.shift();
-    if(melody.every((pitch,i)=>recent[i]===pitch)){
-      unlocking=true;
-      // Replay the phrase in rhythm, regardless of the visitor's timing.
-      let delay=1;
+    unlocking=melody.every((pitch,i)=>recent[i]===pitch);
+    clearTimeout(hideTimer);
+    document.body.classList.add('playing');
+    phrase.hidden=false;
+    buttons.forEach(b=>b.classList.toggle('active',b.dataset.note===note));
+    const sequence=recent.map(p=>notes.indexOf(p)+1).join(' · ');
+    message.textContent=unlocking?'Unlocked':sequence+'  —  '+note;
+    skip.hidden=!unlocking;
+    if(!unlocking)hideTimer=setTimeout(clearPhrase,10000);
+    // Recognition and navigation must work even if the browser refuses audio.
+    let wait=450;
+    try{
+      unlockAudio();
+      const ctx=croakContext;
       if(ctx){
-        const start=ctx.currentTime;
-        // "Hap-py" shares one beat. Hold "you" for two.
-        const beats=[2/3,1/3,1,1,1,2];
-        melody.forEach((pitch,i)=>{
-          const length=beats[i]*.60;
-          soundNote(ctx,pitch,start+delay,length*.92);
-          delay+=length;
-        });
+        const now=ctx.currentTime;
+        soundNote(ctx,note,now,.34);
+        if(unlocking){
+          const start=now+.63, beat=.52;
+          const offsets=[0,2/3,1,2,3,4,6];
+          melody.forEach((pitch,i)=>{
+            soundNote(ctx,pitch,start+beat*offsets[i],beat*(offsets[i+1]-offsets[i])*.93);
+          });
+          // Quiet bass notes mark the downbeats under "birth" and "you".
+          soundNote(ctx,130.81,start+beat,beat*2.8,.28);
+          soundNote(ctx,98,start+beat*4,beat*1.85,.28);
+          wait=3900;
+        }
       }
-      setTimeout(()=>location.assign('lotus.html'),(delay+.15)*1000);
-    }
+    }catch(error){console.warn('Lotus audio unavailable',error);}
+    if(unlocking)redirectTimer=setTimeout(()=>location.assign(skip.href),wait);
+    if(rain)rain.volume=.035;
   }
-  window.pondSound={croak,playLotus};
-  const keys=document.createElement('div');
-  keys.setAttribute('role','group');
-  keys.setAttribute('aria-label','Lotus flowers');
-  keys.style.flexBasis='100%';
-  for(const note of Object.keys(pitches)){
-    const key=document.createElement('button');
-    key.type='button';
-    key.textContent=note;
-    key.addEventListener('click',()=>playLotus(note));
-    keys.append(key);
-  }
-  document.querySelector('nav').append(keys);
+  // One button per flower in both the 3D pond and the flat fallback.
+  const positions2D=[[53,95],[10,52],[13,9],[51,7],[89,50],[92,94]];
+  notes.forEach((note,i)=>{
+    const b=document.createElement('button');
+    b.className='lotus';b.type='button';b.dataset.note=note;
+    b.setAttribute('aria-label','Lotus '+(i+1)+', '+note);
+    b.style.setProperty('--x',positions2D[i][0]+'%');
+    b.style.setProperty('--y',positions2D[i][1]+'%');
+    const label=document.createElement('span');
+    label.textContent=i+1;b.append(label);
+    b.addEventListener('click',()=>playLotus(note));
+    document.querySelector('#lotuses').append(b);
+    buttons.push(b);
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.repeat||e.altKey||e.ctrlKey||e.metaKey||window.pondUI.dialog.open)return;
+    if(/^[1-6]$/.test(e.key))playLotus(notes[Number(e.key)-1]);
+  });
+  window.pondSound={croak,playLotus,buttons};
 
   try{desired=localStorage.getItem('ryansu-rain-sound')!=='off';}catch{}
   function updateButton(){
@@ -542,10 +588,11 @@ try {
     }
     mesh(flower,pollen,[0,.34,0],[.17,.10,.17]);
     group.scale.setScalar(size);
-    flower.traverse(obj=>{
+    group.traverse(obj=>{
       if(obj.isMesh){obj.userData.note=note;targets.push(obj);}
     });
-    lotusFlowers.push({group,x,z,phase});
+    const button=window.pondSound.buttons.find(b=>b.dataset.note===note);
+    lotusFlowers.push({group,x,z,phase,button,size,screen:new THREE.Vector3()});
   }
   // Clockwise from the near centre flower.
   lotus(1,5.8,.8,6,'G4');lotus(-6.4,.4,.85,0,'A4');
@@ -809,6 +856,20 @@ try {
     });
     drizzle.instanceMatrix.needsUpdate=true;
     renderer.render(scene,camera);
+    // Project a continuous touch area over each bloom, including gaps between petals.
+    const width=renderer.domElement.clientWidth,height=renderer.domElement.clientHeight;
+    for(const {group,button,screen,size} of lotusFlowers){
+      screen.copy(group.position);
+      screen.y+=.29*size;
+      screen.project(camera);
+      button.hidden=Math.abs(screen.z)>1;
+      if(button.hidden)continue;
+      const diameter=Math.max(44,Math.round(.94*size*height*camera.projectionMatrix.elements[5]/camera.position.distanceTo(group.position)));
+      const x=(1+screen.x)*width/2,y=(1-screen.y)*height/2;
+      button.style.width=button.style.height=diameter+'px';
+      button.style.transform='translate('+(x-diameter/2)+'px,'+(y-diameter/2)+'px)';
+      button.classList.add('placed');
+    }
   }
   renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();renderer.setAnimationLoop(null);skyVideoFailed=true;skyVideo.pause();window.pondFailed();});
   renderer.setAnimationLoop(render);
