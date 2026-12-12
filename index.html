@@ -35,9 +35,21 @@ dialog::backdrop{background:#123f4c38;backdrop-filter:blur(7px)}
 @media(max-width:600px){.fallback footer{right:16px;bottom:70px}.fallback nav{justify-content:center;gap:0}}
 body::after{content:"";position:fixed;inset:0;background:#160d0c;opacity:0;z-index:10;pointer-events:none}
 body.departing::after{opacity:1;transition:opacity .4s}
+html.returning body::after{opacity:1}
+html.returning.arrived body::after{opacity:0;transition:opacity .42s}
+html.returning body{pointer-events:none}
+html.returning .lotus{pointer-events:none}
+.lotus.echo::after{content:"";position:absolute;inset:-8%;border-radius:50%;border:2px solid #fffbe0;background:#fff6af66;box-shadow:0 0 18px #ffeca7;animation:echo .39s ease-out both}
+@keyframes echo{from{transform:scale(.6)}to{transform:scale(1.6);opacity:0}}
 @media(prefers-reduced-motion:reduce){body.departing::after{opacity:0}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
+<script>
+if(location.hash==='#rewind'){
+  document.documentElement.classList.add('returning');
+  history.replaceState(null,'',location.pathname+location.search);
+}
+</script>
 </head>
 <body>
 <header><h1>Ryan Su</h1></header>
@@ -220,8 +232,28 @@ window.pondFailed=()=>{
       tone.stop(end+.01);
     }
   }
+  const root=document.documentElement;
+  if(root.classList.contains('returning')){
+    // Play the flower highlights in reverse, without entering any notes
+    // into the fresh puzzle or requiring audio permission on the new page.
+    let begun=false;
+    const arrive=()=>{
+      if(begun)return;
+      begun=true;root.classList.add('arrived');
+      [...melody].reverse().forEach((note,i)=>setTimeout(()=>{
+        const b=buttons[notes.indexOf(note)];
+        b.classList.remove('echo');void b.offsetWidth;b.classList.add('echo');
+      },320+i*213));
+      setTimeout(()=>{
+        for(const b of buttons)b.classList.remove('echo');
+        root.classList.remove('returning','arrived');
+      },1850);
+    };
+    window.addEventListener('pond-arrival',arrive,{once:true});
+    setTimeout(arrive,3500);
+  }
   function playLotus(note){
-    if(unlocking)return;
+    if(unlocking||root.classList.contains('returning'))return;
     recent.push(note);
     if(recent.length>melody.length)recent.shift();
     unlocking=melody.every((pitch,i)=>recent[i]===pitch);
@@ -743,7 +775,7 @@ try {
   };
   const textColour=new THREE.Color();
   const heading=document.querySelector('header');
-  let selection=null,time=0,last=0;
+  let selection=null,time=0,last=0,returnStart=null;
   window.pondUI.selectSection=(index,source)=>{
     if(selection||dialog.open)return;
     window.pondSound?.croak();
@@ -755,7 +787,8 @@ try {
     syncSkyPlayback();
     if(document.hidden)return;
     controls.enabled=!dialog.open;controls.update();
-    if(!paused&&!dialog.open)time+=dt;
+    if(document.documentElement.classList.contains('returning'))time=Math.max(0,3.1-(now-(returnStart??=now))*.0017);
+    else if(!paused&&!dialog.open)time+=dt;
     if(selection){
       selection.elapsed+=dt;
       if(paused||selection.elapsed>=.44){
@@ -872,9 +905,11 @@ try {
   renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();renderer.setAnimationLoop(null);skyVideoFailed=true;skyVideo.pause();window.pondFailed();});
   renderer.setAnimationLoop(render);
   window.pondReady();
+  window.dispatchEvent(new Event("pond-arrival"));
 } catch(error) {
   console.error('Pond initialization failed:',error);
   window.pondFailed();
+  window.dispatchEvent(new Event("pond-arrival"));
 }
 </script>
 </body>
