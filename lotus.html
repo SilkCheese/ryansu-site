@@ -34,10 +34,10 @@ body.coding #reset{display:none}
 #streams i{position:absolute;background:#72ffe0;box-shadow:0 0 7px #37f5bd}
 #streams:after{content:"";position:absolute;inset:78% -50% -50%;background:linear-gradient(#25fcc835 1px,transparent 1px),linear-gradient(90deg,#25fcc835 1px,transparent 1px);background-size:5.5rem 3.7rem;transform:rotateX(69deg);transform-origin:top;mask-image:linear-gradient(transparent,#000 70%)}
 #editor{
-  --font:clamp(16px,2.15vh,20px);--row:clamp(25px,3.9vh,36px);
+  --font:clamp(16px,2.1vh,19px);--row:clamp(21px,3.05vh,32px);
   --gutter:clamp(42px,10vw,70px);
-  position:fixed;top:57%;left:50%;transform:translate(-50%,-50%);
-  width:min(610px,calc(100% - 32px));color:#e0fff5;
+  position:fixed;top:55%;left:50%;transform:translate(-50%,-50%);
+  width:min(525px,calc(100% - 32px));color:#e0fff5;
   background:#070e10f7;border:1px solid #2d6d5d;border-radius:13px;overflow:hidden;
   box-shadow:0 0 80px #00fbad0c,0 24px 65px #000b;
   font:15px/1.4 'SFMono-Regular',Consolas,'Liberation Mono',monospace
@@ -56,7 +56,7 @@ body.coding #reset{display:none}
 #diagnosis:before{content:"×";border:1px solid;border-radius:50%;text-align:center;line-height:15px;width:15px;flex-shrink:0}
 #diagnosis.good{color:#67f7bd}
 #diagnosis.good:before{content:"✓"}
-#source{position:relative;height:calc(8 * var(--row));margin:20px 0;overflow:hidden}
+#source{position:relative;height:calc(15 * var(--row));margin:14px 0;overflow:hidden}
 #source pre,#source textarea{
   font:var(--font)/var(--row) 'SFMono-Regular',Consolas,'Liberation Mono',monospace;
   font-variant-ligatures:none;tab-size:2;white-space:pre;word-wrap:normal;
@@ -69,21 +69,28 @@ body.coding #reset{display:none}
 #editor:focus-within{border-color:#50c398}
 #ink{pointer-events:none;overflow:hidden;color:#f2f5ed}
 #ink span{color:#6cf3c0}
-#ink .decl{color:#a993ff}
+#ink .decl{color:#beacff}
+#ink .property{color:#8cd9fc}
+#ink .value{color:#fbd58e}
+#ink .plain{color:#e0fff5}
 #ink .bad{color:#ff908c;text-decoration:underline wavy #ff786d;text-underline-offset:4px;text-decoration-thickness:1px}
 #numbers{left:0;width:calc(var(--gutter) - 17px);text-align:right;color:#657d82;user-select:none;pointer-events:none}
 #numbers span{color:#ff9188}
 #numbers span:before{content:"";position:absolute;left:25%;margin-top:calc(var(--row) / 2 - 2px);width:5px;height:5px;border-radius:50%;background:#ff827c}
 @media(max-width:570px){
-  #editor{--font:16px;--row:clamp(24px,3.65vh,31px);width:calc(100% - 20px);--gutter:38px}
+  #editor{--font:16px;--row:clamp(21px,3.1vh,29px);width:calc(100% - 20px);--gutter:45px}
   #editor header,#editor footer{padding:9px 13px;gap:8px}
   #editor #run{padding:0 14px}
   #source{margin:13px 0}
-  #numbers span:before{left:18%}
+  #numbers span:before{left:3px;width:4px;height:4px}
+}
+@media(max-height:700px){
+  #editor header,#editor footer{padding-block:6px;min-height:0}
+  #editor{top:53%}
 }
 @media(max-height:620px){
   #editor{--row:22px;top:51%;width:min(518px,calc(100% - 28px))}
-  #source{margin:6px 0;height:min(176px,calc(100dvh - 180px))}
+  #source{margin:6px 0;height:min(330px,calc(100dvh - 246px))}
   #editor header,#editor footer{padding:4px 12px;min-height:0}
   #editor #run{min-height:34px}
 }
@@ -93,13 +100,13 @@ body.coding #reset{display:none}
 @media(forced-colors:active){#ink{display:none}#source textarea{color:CanvasText;-webkit-text-fill-color:CanvasText}}
 @media(max-height:470px){
   #editor{width:min(470px,calc(100% - 116px));top:46%}
-  #source{height:min(176px,calc(100dvh - 202px))}
+  #source{height:clamp(44px,calc(100dvh - 202px),330px)}
 }
 @media(max-width:440px) and (max-height:470px){
   #editor{width:calc(100% - 20px)}
 }
 body.keyboard #editor{top:var(--keyboard-mid);--row:22px}
-body.keyboard #source{height:clamp(44px,calc(var(--available) - 126px),176px);margin:6px 0}
+body.keyboard #source{height:clamp(44px,calc(var(--available) - 126px),330px);margin:6px 0}
 body.keyboard #editor header,body.keyboard #editor footer{min-height:0;padding:4px 12px}
 body.keyboard #editor #run{min-height:36px}
 body.keyboard nav{visibility:hidden}
@@ -114,16 +121,16 @@ body.keyboard nav{visibility:hidden}
 </main>
 <section id="editor" hidden aria-label="HTML puzzle">
   <header><b aria-hidden="true">&lt;/&gt;</b> clocktower.html
-    <button id="undo" type="button" title="Restore the original HTML"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>Reset</button>
+    <button id="undo" type="button" title="Restore the original code"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7"/></svg>Reset</button>
   </header>
   <div id="source">
     <pre id="numbers" aria-hidden="true"></pre>
     <pre id="ink" aria-hidden="true"></pre>
-    <textarea id="htmlCode" aria-label="Fix the HTML to reach UCC" aria-describedby="diagnosis" maxlength="2500" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" wrap="off"></textarea>
+    <textarea id="htmlCode" aria-label="Fix the HTML, CSS and JavaScript to reach UCC" aria-describedby="diagnosis" maxlength="2500" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" wrap="off"></textarea>
   </div>
   <footer>
     <span id="diagnosis" role="status"></span>
-    <button type="button" id="run" title="Run HTML (Ctrl or Command + Enter)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 1L15 8L2 15Z"/></svg>Run</button>
+    <button type="button" id="run" title="Check code (Ctrl or Command + Enter)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 1L15 8L2 15Z"/></svg>Run</button>
   </footer>
 </section>
 <nav aria-label="Cabin controls">
@@ -1157,48 +1164,71 @@ try {
   const undo=document.getElementById('undo'),streams=document.getElementById('streams');
   const starter=`<!DOCTYPE html>
 <html>
-<body>
+<style>
+  body { color #67f7bd; }
+</style>
+<body
   <h1>UCC</h2>
-  p>Welcome!</p>
-  <button>Go</button
+  <script>
+    let frogs = 0;
+    while (frogs < 4 {
+      frogs--;
+    }
+  <\/script>
 </body>
 </html>`;
   let coding=false,launchCode=null,layout=null;
+
+  // Match only this puzzle's statements. Never evaluate player input, even
+  // when the loop looks valid. Recover at the next statement after a typo.
+  const puzzle=[
+    [/^<!doctype\s+html\s*>/i,'Keep the HTML doctype.','decl'],
+    [/^<html\s*>/i,'Open the html tag.'],
+    [/^<style\s*>/i,'Open the style tag.'],
+    [/^body\s*\{/i,'Open the body rule with {.','property'],
+    [/^color\s*:\s*#67f7bd\s*;?/i,'Use a colon after color.','value',/^color\s*#67f7bd\s*;?/i],
+    [/^\}/,'Close the CSS rule.','plain'],
+    [/^<\/style\s*>/i,'Close the style tag.'],
+    [/^<body\s*>/i,'End the body tag with >.', '', /^<body\b/i],
+    [/^<h([1-6])\s*>\s*UCC\s*<\/h\1\s*>/i,'Match both heading tags.','',/^(<h[1-6]\s*>\s*UCC\s*)<\/h[1-6]\s*>/i],
+    [/^<script\s*>/i,'Open the script tag.'],
+    [/^(?:let|var)\s+frogs\s*=\s*0(?:\s*;|(?=\s*\n))/,'Start frogs at zero.','decl'],
+    [/^while\s*\(\s*frogs\s*(?:<\s*4|<=\s*3|!==?\s*4)\s*\)\s*\{/,'Wrap the condition in ( ).','decl',/^while\s*\(\s*frogs\s*<\s*4\s*\{/],
+    [/^(?:frogs\s*\+\+|\+\+\s*frogs|frogs\s*\+=\s*1|frogs\s*=\s*(?:frogs\s*\+\s*1|1\s*\+\s*frogs))(?:\s*;|(?=\s*\}))/,'Count up to 4, one at a time.','plain',/^frogs\s*--\s*;?/],
+    [/^\}/,'Close the loop with }.','plain'],
+    [/^<\/script\s*>/i,'Close the script tag.'],
+    [/^<\/body\s*>/i,'Close the body tag.'],
+    [/^<\/html\s*>/i,'Close the html tag.']
+  ];
   function validateHTML(text){
     const problems=[],tokens=[];
-    const problem=(from,to,message)=>problems.push({from,to,message,line:text.slice(0,from).split('\n').length});
-    const tags=['!doctype html','html','body','h1','/h1','p','/p','button','/button','/body','/html'];
     let at=0;
     function space(){while(at<text.length&&/\s/.test(text[at]))at++}
-    for(let i=0;i<tags.length;i++){
+    function mark(to,style,message){
+      if(message)problems.push({from:at,to,message,line:text.slice(0,at).split('\n').length});
+      tokens.push({from:at,to,style:message?'bad':style});
+      at=to;
+    }
+    for(const [i,[valid,message,style='',broken]] of puzzle.entries()){
       space();
-      const begin=at,tag=tags[i];
-      if(at>=text.length){problem(at,at,'Missing <'+tag+'>.');break}
-      const open=text[at]==='<';
-      if(open)at++;
-      while(at<text.length&&!/[<>\n]/.test(text[at]))at++;
-      const name=text.slice(begin+(open?1:0),at).trimEnd().replace(/\s+/g,' ').toLowerCase();
-      const close=text[at]==='>';
-      if(close)at++;
-      let message='';
-      if(!open)message='Start the tag with <.';
-      else if(!close)message='End the tag with >.';
-      else if(i===3&&/^h[1-6]$/.test(name))tags[4]='/'+name;
-      else if(name!==tag){
-        if(tag.startsWith('/')&&name===tag.slice(1))message='Use / in the closing tag.';
-        else if(tag.startsWith('/'))message='Match the closing tag to <'+tag.slice(1)+'>.';
-        else message='Expected <'+tag+'> here.';
-      }
-      if(message)problem(begin,at,message);
-      tokens.push({from:begin,to:at,style:message?'bad':i===0?'decl':''});
-      if(i===3||i===5||i===7){
-        const start=at;
-        while(at<text.length&&text[at]!=='<')at++;
-        if(!text.slice(start,at).trim())problem(start,at,'Keep the text inside <'+name+'>.');
+      const rest=text.slice(at),match=valid.exec(rest);
+      if(match){mark(at+match[0].length,style);continue}
+      const typo=broken?.exec(rest);
+      if(typo){
+        const end=at+typo[0].length;
+        if(typo[1])mark(at+typo[1].length,style);
+        mark(end,'',message);
+      }else if(!rest||puzzle[i+1]?.[0].test(rest)){
+        mark(at,'',message);
+        if(!rest)break;
+      }else{
+        const line=rest.split('\n',1)[0];
+        const end=line.search(/(?!^)(?=<\/|\})/);
+        mark(at+(end>0?end:line.length),'',message);
       }
     }
     space();
-    if(at<text.length)problem(at,text.length,'Remove the extra code after </html>.');
+    if(at<text.length)mark(text.length,'','Remove the extra code.');
     return {tokens,problems};
   }
   function syncEditor(){
@@ -1224,7 +1254,7 @@ try {
     }
     const n=problems.length;
     diagnosis.classList.toggle('good',!n);
-    diagnosis.textContent=n?n+' syntax error'+(n===1?'':'s'):'Ready to run';
+    diagnosis.textContent=n?n+' error'+(n===1?'':'s'):'Ready to run';
     syncEditor();return problems;
   }
   function resetEditor(){
@@ -1235,6 +1265,7 @@ try {
     if(!coding||launchCode!==null)return;
     const [error]=paintCode();
     if(error){
+      code.scrollLeft=0;
       diagnosis.textContent='Line '+error.line+' · '+error.message;
       code.focus({preventScroll:true});
       code.setSelectionRange(error.from,error.to);
