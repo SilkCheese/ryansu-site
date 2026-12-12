@@ -21,8 +21,7 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round;st
 button[aria-pressed=true] .off,button[aria-pressed=false] .on{display:none}
 
 #fade{position:fixed;inset:0;pointer-events:none;background:#000;opacity:0}
-#guide{position:fixed;top:max(16px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);border:1px solid #ffffff32;border-radius:24px;background:#101936cb;padding:9px 15px;color:#fff;white-space:nowrap;pointer-events:none;font-size:13px}
-body.travel #guide,body.travel nav{visibility:hidden}
+body.travel nav{visibility:hidden}
 body.travel canvas{cursor:default}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
@@ -32,7 +31,6 @@ body.travel canvas{cursor:default}
 <canvas></canvas>
 <div id="status" role="status">Loading…</div>
 </main>
-<div id="guide" hidden>Tap each frog to hop across the road</div>
 <nav aria-label="Cabin controls">
 <a href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Pond</a>
 <button id="reset" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
@@ -337,7 +335,7 @@ try {
   block(city,0,-.52,0,130,.46,130,road);
   block(city,0,-.16,0,20,.26,7,curb);
   block(city,0,.015,0,20,.134,6.92,snowTop);
-  const stripe=solid(0xd0d3d6),line=solid(0xefba5b);
+  const line=solid(0xefba5b);
   for(const k of [-1,1]){
     // Two avenues run away from the square.
     for(const j of [-1,1]){
@@ -345,10 +343,7 @@ try {
       block(city,j*26.1,-.035,k*28,44,.08,35,snowTop);
       block(city,j*31,-.18,0,25,.23,8,sidewalk);
       block(city,j*31,-.03,0,25,.12,8,snowTop);
-      if(k===1)for(let i=0;i<7;i++){
-        block(city,j*4.37,-.277,k*(4.1+i*.94),1.68,.024,.43,stripe);
-      }
-      for(let i=0;i<7;i++)block(city,j*(6.65+3.2*i),-.275,k*7,1.6,.028,.09,line);
+      for(let i=0;i<8;i++)block(city,j*(1.6+3.2*i),-.275,k*7,1.6,.028,.09,line);
     }
     for(let i=k<0?1:0;i<10;i++)block(city,0,-.275,k*(11.7+i*3),.10,.028,1.4,line);
   }
@@ -455,49 +450,45 @@ try {
   }
   for(let i=0;i<4;i++){
     const side=i<2?-1:1;
-    car(i%2?-9:13,side*5.46,-side,cars[i],3.5);
-    car(i%2?7:-15,side*8.45,side,cars[(i+2)%4],2.9);
+    car(i%2?-9:13,side*5.46,-side,cars[i],5.25);
+    car(i%2?7:-15,side*8.45,side,cars[(i+2)%4],4.35);
   }
   function cityTick(){
     snowfall(citySnow,time);
     for(const {g,x,v} of traffic)g.position.x=((x+v*time+22)%44+44)%44-22;
   }
-  // Four stepping paths share the city's two actual traffic lanes.
-  const laneZ=[.64,-2.24,-5.46,-8.45,-11.63];
-  const level=[0,0,-.32,-.32,-.07];
-  const pads=[],tiles=[],space=new THREE.Group();
+  const space=new THREE.Group();
   scene.add(space);space.visible=false;
+  // Continue the snowy pavement across the far end of the street.
   block(city,0,-.153,-12.24,8.22,.28,3.48,curb);
   block(city,0,-.025,-12.24,8.22,.07,3.48,snowTop);
-  const paint=solid(0x9eb3d0),tileEdge=solid(0xe7f4ff),clear=solid(0x92e8bc);
+
+  // Keep the group loose at both ends. Each frog fans out into its own
+  // path on the first hop, then crosses the same two lanes as the cars.
+  const routes=[
+    // start x/z, crossing x, curb z, finish x/z
+    [-2.81,-1.04, -3.51,-2.38, -2.77,-12.62],
+    [ 2.74,-1.29,  3.49,-2.29,  2.74,-12.86],
+    [-1.29, 1.06, -1.15,-2.15, -1.29,-11.28],
+    [ 1.26, 1.32,  1.16,-2.31,  1.22,-11.43]
+  ];
   frogs.forEach((f,i)=>{
-    f.x=(i-1.5)*2.33;
+    const [x,z,crossX,curbZ,endX,endZ]=routes[i];
     f.origin=f.base.position.clone();
+    f.route=[new THREE.Vector3(x,0,z),new THREE.Vector3(crossX,0,curbZ),
+      new THREE.Vector3(crossX,-.37,-5.46),new THREE.Vector3(crossX,-.37,-8.45),
+      new THREE.Vector3(endX,-.077,endZ)];
     f.row=0;f.move=null;
-    for(let row=1;row<4;row++){
-      const z=laneZ[row];
-      if(row===1)block(city,f.x,.088,z,2.14,.012,2.22,paint);
-      else{
-        block(city,f.x,-.277,z,2.14,.02,2.62,solid(0x3a4863));
-        for(const dz of [-.99,.99])block(city,f.x,-.262,z+dz,1.84,.013,.23,stripe);
-      }
-    }
-    const pad=block(city,f.x,.019,laneZ[4],2.13,.017,1.89,tileEdge);
-    pads.push(pad);
-    const arrow=sub(city,f.x,0,0);
-    for(const side of [-1,1])block(arrow,side*.18,0,0,.5,.026,.14,lit).rotation.y=-side*.58;
-    tiles.push(arrow);
   });
   let playing=false,pan=null,launch=null;
-  const guide=document.querySelector('#guide');
-  const gameAim=new THREE.Vector3(0,.14,-5);
-  function gameDistance(){return Math.max(16.6,12.7/camera.aspect)}
+  const gameAim=new THREE.Vector3(0,.14,-4.72);
+  function gameDistance(){return Math.max(17.6,12.7/camera.aspect)}
   function setGameView(){
     controls.target.copy(gameAim);
     camera.position.copy(gameAim).addScaledVector(new THREE.Vector3(0,.862,.507),gameDistance());
   }
   function focusRoad(){
-    playing=true;guide.hidden=true;
+    playing=true;
     controls.enableDamping=false;controls.update();controls.enableDamping=true;
     const a=new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.target));
     pan={a,at:controls.target.clone(),t:0};
@@ -538,26 +529,18 @@ try {
         h=reduced.matches?0:4*u*(1-u)*(retry?2.45:1.32);
         if(f.row===0)turn=p;
         if(move.to===4||retry)turn=1-p;
-        base.position.z=laneZ[f.row]+(laneZ[move.to]-laneZ[f.row])*p;
-        base.position.y=level[f.row]+(level[move.to]-level[f.row])*p;
+        base.position.lerpVectors(f.route[f.row],f.route[move.to],p);
         if(u===1){f.row=move.to;f.move=null}
       }
       // Only a landed frog occupies a lane. A hit returns this frog alone.
       if(!f.move&&(f.row===2||f.row===3)&&traffic.some(c=>
-        c.g.position.z===laneZ[f.row]&&Math.abs(c.g.position.x-f.x)<2.66)){
+        c.g.position.z===f.route[f.row].z&&Math.abs(c.g.position.x-base.position.x)<2.66)){
         f.move={to:0,t:0,duration:.52};
       }
       model.position.y=.09+h;
       model.rotation.y=f.heading*(1-turn)+PI*turn+.045*sin(time+i);
       model.rotation.x=turn*.13+.02*sin(time+i);
       shadow.scale.x=.97-h*.18;
-      const arrow=tiles[i];
-      arrow.visible=playing&&!f.move&&f.row<4;
-      if(arrow.visible){
-        arrow.position.z=laneZ[f.row+1];
-        arrow.position.y=level[f.row+1]+.13;
-      }
-      pads[i].material=f.row===4?clear:tileEdge;
     });
     if(frogs.every(f=>f.row===4)){
       launch={t:0,from:camera.position.clone(),at:controls.target.clone()};
@@ -572,8 +555,8 @@ try {
       if(!short){
         const u=smooth(t/.86);
         const d=Math.max(10,10.65/camera.aspect);
-        const destination=new THREE.Vector3(0,2.42+.29*d,laneZ[4]+d);
-        controls.target.lerpVectors(launch.at,new THREE.Vector3(0,1.35,laneZ[4]),u);
+        const destination=new THREE.Vector3(0,2.42+.29*d,-11.93+d);
+        controls.target.lerpVectors(launch.at,new THREE.Vector3(0,1.35,-11.93),u);
         camera.position.lerpVectors(launch.from,destination,u);
         camera.lookAt(controls.target);
         frogs.forEach(({model,shadow},i)=>{
@@ -804,7 +787,7 @@ try {
     if(cityMode){
       controls.target.set(0,1.98,0);
       const d=Math.max(11.2,11.36/camera.aspect);
-      camera.position.set(0,1.98+.157*d,d);
+      camera.position.set(0,1.98+.192*d,d);
       if(playing)setGameView();
     }else if(spaceMode){
       controls.target.set(0,.35,0);
@@ -866,7 +849,7 @@ try {
   canvas.addEventListener('pointercancel',()=>{start=null});
   canvas.addEventListener('pointermove',e=>{
     if(start&&Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)>6)start=null;
-    canvas.style.cursor=e.buttons?'grabbing':hit(e)!==undefined?'pointer':'grab';
+    canvas.style.cursor=e.buttons?'grabbing':!cityMode&&hit(e)!==undefined?'pointer':'grab';
   });
   canvas.addEventListener('pointerup',e=>{
     if(!trip&&start&&e.pointerId===start.pointerId&&e.button===0&&Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)<7){
@@ -880,15 +863,13 @@ try {
   const relative=new THREE.Vector3();
   function place(inCity){
     spaceMode=space.visible=false;
-    guide.hidden=!inCity;
     playing=false;pan=launch=null;revealTime=null;
-    tiles.forEach(o=>o.visible=false);
-    pads.forEach(o=>o.material=tileEdge);
+    canvas.style.cursor='grab';
     for(const f of frogs){
       f.row=0;f.move=null;
       f.helmet.visible=false;f.shadow.visible=true;f.shadow.scale.x=.97;
       f.model.rotation.set(0,f.heading,0);f.model.scale.setScalar(1);f.model.position.y=.09;
-      if(inCity)f.base.position.set(f.x,0,laneZ[0]);
+      if(inCity)f.base.position.copy(f.route[0]);
       else f.base.position.copy(f.origin);
     }
     cityMode=inCity;city.visible=inCity;cabin.visible=!inCity;
@@ -907,7 +888,7 @@ try {
     enabled=false;syncSound();
     document.title=inCity?'Snowy city · Ryan Su':'Winter cabin · Ryan Su';
     nav.setAttribute('aria-label',inCity?'City controls':'Cabin controls');
-    document.querySelector('main').setAttribute('aria-label',inCity?'Tap a frog or press 1 to 4 from left to right to hop one tile. Get all four across the road. Drag to rotate, scroll or pinch to zoom.':cabinLabel);
+    document.querySelector('main').setAttribute('aria-label',inCity?'Four frogs in a snowy city. Keys 1 and 2 control the back pair, 3 and 4 the front pair. Drag to rotate, scroll or pinch to zoom.':cabinLabel);
     backLink.lastChild.textContent=inCity?'Cabin':'Pond';
     backLink.href=inCity?'lotus.html':'./';
     home();
