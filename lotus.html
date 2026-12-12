@@ -926,7 +926,9 @@ try {
             colour.b*=ambient+sunAmount*.82+.05*warm;
             }
           }
-          const hex=colour.getHex(),rgb=((yorkMode&&o.material.transparent?107:255)<<24)|((hex&255)<<16)|(hex&65280)|(hex>>16);
+          const shadow=yorkMode&&o.material.transparent;
+          const hex=shadow&&ledge.visible?0x95867c:colour.getHex();
+          const rgb=((shadow&&!ledge.visible?107:255)<<24)|((hex&255)<<16)|(hex&65280)|(hex>>16);
           if(p.screen&&q.screen&&r.screen)triangle(p.screen,q.screen,r.screen,rgb);
           else{
             const clipped=[];
