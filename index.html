@@ -158,19 +158,22 @@ window.pondFailed=()=>{
   const button=document.querySelector('#sound');
   const iconOn="<svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11 5 6 9H3v6h3l5 4Z\"/><path d=\"M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14\"/></svg>",iconOff="<svg width=\"17\" height=\"17\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M11 5 6 9H3v6h3l5 4Z\"/><path d=\"m16 9 5 6m0-6-5 6\"/></svg>";
   let desired=true,activated=false,failed=false,request=0;
-  let rain=null;
+  let rain=null,pondMix;
   let croakContext=null,croakTimer=null,lastCroak=-Infinity;
   const croakVoices=new Set();
   function unlockAudio(){
     const Engine=window.AudioContext||window.webkitAudioContext;
     if(!Engine)return;
     try{
-      if(!croakContext)croakContext=new Engine();
+      if(!croakContext){
+        croakContext=new Engine();
+        pondMix=croakContext.createGain();pondMix.connect(croakContext.destination);
+      }
       void croakContext.resume().catch(()=>{});
     }catch{}
   }
   function croak(){
-    if(!desired||!activated||failed||document.hidden||!croakContext||croakContext.state!=='running')return;
+    if(!desired||!activated||document.hidden||!croakContext||croakContext.state!=='running')return;
     const now=croakContext.currentTime;
     if(now-lastCroak<4)return;
     lastCroak=now;
@@ -184,14 +187,14 @@ window.pondFailed=()=>{
     gain.gain.setValueAtTime(0,now);
     gain.gain.linearRampToValueAtTime(.028,now+.025);
     gain.gain.setTargetAtTime(.0001,now+.08,.055);
-    voice.connect(filter);filter.connect(gain);gain.connect(croakContext.destination);
+    voice.connect(filter);filter.connect(gain);gain.connect(pondMix);
     const entry={voice,mod,gain};croakVoices.add(entry);
     voice.onended=()=>{voice.disconnect();mod.disconnect();modulation.disconnect();filter.disconnect();gain.disconnect();croakVoices.delete(entry);};
     voice.start(now);mod.start(now);voice.stop(now+.4);mod.stop(now+.4);
   }
   function scheduleCroak(){
     clearTimeout(croakTimer);
-    if(!desired||!activated||document.hidden||failed)return;
+    if(!desired||!activated||document.hidden)return;
     croakTimer=setTimeout(()=>{croak();scheduleCroak();},16000+Math.random()*16000);
   }
   // Clockwise from the lotus between the purple and red frogs.
@@ -205,6 +208,9 @@ window.pondFailed=()=>{
     if(rain)rain.volume=.22;
   }
   window.addEventListener('pageshow',()=>{
+    try{desired=localStorage.getItem('ryansu-rain-sound')!=='off'}catch{}
+    if(!desired)stopRain();
+    updateButton();
     clearTimeout(redirectTimer);
     clearTimeout(fadeTimer);
     clearTimeout(rainTimer);
@@ -226,7 +232,7 @@ window.pondFailed=()=>{
       volume.gain.exponentialRampToValueAtTime(level*.3,end-.055);
       volume.gain.exponentialRampToValueAtTime(.0001,end);
       tone.connect(volume);
-      volume.connect(ctx.destination);
+      volume.connect(pondMix);
       tone.onended=()=>{tone.disconnect();volume.disconnect();};
       tone.start(at);
       tone.stop(end+.01);
@@ -252,6 +258,22 @@ window.pondFailed=()=>{
     window.addEventListener('pond-arrival',arrive,{once:true});
     setTimeout(arrive,3500);
   }
+  // Short rising bubbles sit underneath the pitched flower notes.
+  function ripple(delay=0){
+    if(!croakContext||!desired||document.hidden)return;
+    const ctx=croakContext;
+    for(const [offset,f,level] of [[0,268,.059],[.069,412,.024]]){
+      const tone=ctx.createOscillator(),env=ctx.createGain(),t=ctx.currentTime+offset+delay;
+      tone.frequency.setValueAtTime(f,t);
+      tone.frequency.exponentialRampToValueAtTime(f*1.84,t+.094);
+      env.gain.setValueAtTime(0,t);
+      env.gain.linearRampToValueAtTime(level,t+.009);
+      env.gain.exponentialRampToValueAtTime(.0001,t+.124);
+      tone.connect(env).connect(pondMix);
+      tone.onended=()=>{tone.disconnect();env.disconnect()};
+      tone.start(t);tone.stop(t+.13);
+    }
+  }
   function playLotus(note){
     if(unlocking||root.classList.contains('returning'))return;
     recent.push(note);
@@ -267,11 +289,11 @@ window.pondFailed=()=>{
     // Recognition and navigation must work even if the browser refuses audio.
     let wait=450;
     try{
-      unlockAudio();
-      const ctx=croakContext;
+      if(desired)unlockAudio();
+      const ctx=desired&&croakContext;
       if(ctx){
         const now=ctx.currentTime;
-        soundNote(ctx,note,now,.34);
+        soundNote(ctx,note,now,.34);ripple();
         if(unlocking){
           const start=now+.63, beat=.52;
           const offsets=[0,2/3,1,2,3,4,6];
@@ -307,14 +329,15 @@ window.pondFailed=()=>{
     if(e.repeat||e.altKey||e.ctrlKey||e.metaKey||window.pondUI.dialog.open)return;
     if(/^[1-6]$/.test(e.key))playLotus(notes[Number(e.key)-1]);
   });
-  window.pondSound={croak,playLotus,buttons};
+  window.pondSound={croak,playLotus,buttons,ripple};
 
   try{desired=localStorage.getItem('ryansu-rain-sound')!=='off';}catch{}
   function updateButton(){
-    const enabled=desired&&activated&&!failed;
+    const enabled=desired;
+    if(pondMix)pondMix.gain.setTargetAtTime(enabled&&!document.hidden?1:0,croakContext.currentTime,.009);
     button.innerHTML=enabled?iconOn:iconOff;
     button.setAttribute('aria-pressed',String(enabled));
-    const label=failed?'Retry pond sounds':enabled?'Mute pond sounds':'Enable pond sounds';
+    const label=enabled?'Mute game sounds':'Enable game sounds';
     button.setAttribute('aria-label',label);button.title=label;
   }
   function stopRain(){
@@ -325,7 +348,7 @@ window.pondFailed=()=>{
 
   }
   function failAudio(){
-    failed=true;activated=false;stopRain();updateButton();
+    failed=true;stopRain();scheduleCroak();updateButton();
   }
   function getRain(){
     if(rain)return rain;
@@ -358,7 +381,7 @@ window.pondFailed=()=>{
     }
   }
   button.addEventListener('click',()=>{
-    if(desired&&activated&&!failed){
+    if(desired){
       desired=false;stopRain();
     }else{
       desired=true;void startRain();
@@ -368,7 +391,7 @@ window.pondFailed=()=>{
   });
   function firstInteraction(event){
     if(activated||failed||!desired||button.contains(event.target))return;
-    if(event.type==='keydown'&&!['Enter',' '].includes(event.key))return;
+    if(event.type==='keydown'&&!['Enter',' '].includes(event.key)&&!/[1-6]/.test(event.key))return;
     void startRain();
   }
   document.addEventListener('pointerdown',firstInteraction,{passive:true});
@@ -778,7 +801,7 @@ try {
   let selection=null,time=0,last=0,returnStart=null;
   window.pondUI.selectSection=(index,source)=>{
     if(selection||dialog.open)return;
-    window.pondSound?.croak();
+    window.pondSound?.croak();window.pondSound?.ripple(.34);
     if(paused||motionPreference.matches){openSection(index,source);return;}
     selection={index,source,elapsed:0};
   };
