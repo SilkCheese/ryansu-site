@@ -21,6 +21,9 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round;st
 button[aria-pressed=true] .off,button[aria-pressed=false] .on{display:none}
 
 #fade{position:fixed;inset:0;pointer-events:none;background:#000;opacity:0}
+body.york main{background:white}
+#square{display:none;position:absolute;width:100%;height:100%;object-fit:cover;object-position:center bottom}
+body.york #square.ready{display:block}
 body.travel nav{visibility:hidden}
 body.travel canvas{cursor:default}
 </style>
@@ -76,7 +79,7 @@ sound.onclick=()=>{audio??=hearth();enabled=!enabled;syncSound()};
 document.addEventListener('visibilitychange',syncSound);
 try {
   const [THREE,{OrbitControls}]=await Promise.all([import('three'),import('three/addons/controls/OrbitControls.js')]);
-  let cityMode=false,spaceMode=false,trip=null,revealTime=null;
+  let cityMode=false,spaceMode=false,yorkMode=false,trip=null,revealTime=null;
   const fade=document.querySelector('#fade'),nav=document.querySelector('nav'),backLink=nav.querySelector('a');
   const cabinLabel=document.querySelector('main').getAttribute('aria-label');
   const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(41,1,.12,100);
@@ -88,8 +91,8 @@ try {
   controls.minDistance=5.5;
   const aim=new THREE.Vector3(0,1.26,-.72);
   const originalDirection=new THREE.Vector3(0,5.5,13.7).normalize();
-  const context=canvas.getContext('webgl2',{antialias:true,alpha:false})||canvas.getContext('webgl',{antialias:true,alpha:false});
-  const renderer=context?new THREE.WebGLRenderer({canvas,context,antialias:true}):null;
+  const context=canvas.getContext('webgl2',{antialias:true,alpha:true})||canvas.getContext('webgl',{antialias:true,alpha:true});
+  const renderer=context?new THREE.WebGLRenderer({canvas,context,antialias:true,alpha:true}):null;
   if(renderer){
     renderer.setPixelRatio(Math.min(devicePixelRatio,2));
     renderer.shadowMap.enabled=true;
@@ -577,13 +580,15 @@ try {
   // A sparse three-dimensional sky, with the same four models inside bubble helmets.
   const deep=0x080e28,porcelain=0xe9f1ff,seal=0x304064;
   const starColors=[solid(0x849aca),solid(0xfff0c6),solid(0xbadbff),white];
+  const starfield=sub(space,0,0,0);
+  starfield.scale.setScalar(5.5);
   const sparks=[];
   let seed=73;
   function rand(){seed=(1664525*seed+1013904223)>>>0;return seed/4294967296}
   for(let i=0;i<680;i++){
     const a=rand()*2*PI,b=rand()*2-1,d=34+rand()*22,r=d*Math.sqrt(1-b*b);
     const size=(i%22===0?2.1:.36+rand()*.96);
-    const star=mesh(space,starColors[i%4],[r*sin(a),d*b,r*cos(a)],[size,size,size],flakeGeometry);
+    const star=mesh(starfield,starColors[i%4],[r*sin(a),d*b,r*cos(a)],[size,size,size],flakeGeometry);
     star.castShadow=false;
     if(i%22===0){
       for(const [x,y] of [[.23,.033],[.034,.28]])mesh(star,star.material,[0,0,0],[x,y,.028],faceted).castShadow=false;
@@ -654,6 +659,7 @@ try {
     helmet.traverse(o=>{if(o.isMesh){o.userData.index=i}});
   });
   function drift(){
+    starfield.position.copy(camera.position);
     earth.rotation.y=time*.026;planet.rotation.z=.32+.06*sin(time*.14);
     sparks.forEach((s,i)=>s.scale.setScalar(1.8+.55*sin(1.7*time+i*2)));
     frogs.forEach(({base,model,jump,heading},i)=>{
@@ -668,6 +674,7 @@ try {
   }
   function placeSpace(){
     place(false);
+    preparePhoto();
     spaceMode=space.visible=true;cabin.visible=false;glow.visible=false;
     scene.background.setHex(deep);
     fill.color.setHex(0xd2dcff);fill.groundColor.setHex(0xa4a5e7);
@@ -679,9 +686,163 @@ try {
     sound.hidden=true;backLink.lastChild.textContent='City';backLink.href='#city';
     drift();home();
   }
+  // The camera stays still while the moon is caught. Keep the grab
+  // offset, then coast with the velocity measured just before release.
+  const moonHome=lunar.position.clone();
+  const velocity=new THREE.Vector3(),accel=new THREE.Vector3(),probe=new THREE.Vector3();
+  let grab=null,flight=null,flash=null;
+  const torontoPhoto=new Image();
+  torontoPhoto.id='square';torontoPhoto.alt='';
+  torontoPhoto.onload=()=>torontoPhoto.classList.add('ready');
+  canvas.before(torontoPhoto);
+  function preparePhoto(){
+    if(torontoPhoto.src)return;
+    // North York Civic Centre, GTD Aquitaine (2008), public domain.
+    // https://commons.wikimedia.org/wiki/File:North_York_Civic_Centre.jpg
+    torontoPhoto.referrerPolicy='no-referrer';
+    torontoPhoto.src='https://upload.wikimedia.org/wikipedia/commons/5/58/North_York_Civic_Centre.jpg';
+  }
+  function dropCapture(){
+    const id=grab?.id;grab=null;
+    if(id!==undefined&&canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
+  }
+  function resetMoon(){
+    dropCapture();flight=null;velocity.set(0,0,0);
+    lunar.position.copy(moonHome);lunar.rotation.set(0,0,0);
+    if(spaceMode&&flash===null&&revealTime===null)controls.enabled=true;
+  }
+  function canCatch(){
+    return spaceMode&&flash===null&&revealTime===null&&
+      camera.position.distanceTo(controls.target)>=Math.max(14.5,10.5/camera.aspect);
+  }
+  function overMoon(e){
+    if(!canCatch())return false;
+    pointer.set(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight);
+    ray.setFromCamera(pointer,camera);
+    const dist=lunar.position.distanceTo(camera.position);
+    const radius=Math.max(1.65,dist*2*Math.tan(camera.fov*PI/360)*(e.pointerType==='touch'?25:17)/innerHeight);
+    if(ray.ray.distanceToPoint(lunar.position)>radius)return false;
+    const front=ray.intersectObjects([...frogs.map(f=>f.model),earth,planet],true)[0];
+    return !front||front.distance>dist-1.53;
+  }
+  function aimMoon(e){
+    const g=grab;
+    pointer.set(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight);
+    ray.setFromCamera(pointer,camera);
+    if(!ray.ray.intersectPlane(g.plane,probe))return;
+    if(probe.distanceTo(camera.position)>260)return;
+    probe.add(g.offset);
+    if(probe.distanceToSquared(g.target)<.000001)return;
+    const dt=Math.max(.008,(e.timeStamp-g.stamp)/1000);
+    g.flick.lerp(accel.subVectors(probe,g.target).multiplyScalar(1/dt),Math.min(1,dt*26));
+    g.flick.clampLength(0,80);
+    g.stamp=e.timeStamp;g.target.copy(probe);g.moved=true;dirty=true;
+  }
+  function catchMoon(e){
+    if(grab){e.stopImmediatePropagation();return}
+    if(!e.isPrimary||e.button!==0||!overMoon(e))return;
+    // Tilt the drag plane to pass through the centre of Earth so a throw
+    // still connects after orbiting the camera. Limit near-edge-on angles.
+    const axis=earth.position.clone().sub(lunar.position).normalize();
+    const normal=camera.getWorldDirection(new THREE.Vector3());
+    const tilt=Math.max(-.74,Math.min(.74,axis.dot(normal)));
+    normal.addScaledVector(axis,-tilt).normalize();
+    const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,lunar.position);
+    if(!ray.ray.intersectPlane(plane,probe))return;
+    e.stopImmediatePropagation();e.preventDefault();start=null;
+    grab={id:e.pointerId,plane,offset:lunar.position.clone().sub(probe),target:lunar.position.clone(),
+          flick:new THREE.Vector3(),stamp:e.timeStamp,moved:false};
+    flight=null;controls.enabled=false;canvas.setPointerCapture(e.pointerId);
+    canvas.style.cursor='grabbing';dirty=true;
+  }
+  function throwMoon(e){
+    if(!grab||e.pointerId!==grab.id)return;
+    e.stopImmediatePropagation();
+    if(e.type==='pointerup'){
+      aimMoon(e);
+      // A short flick may start and finish between rendered frames.
+      const lag=accel.subVectors(grab.target,lunar.position);
+      const recent=Math.exp(-Math.max(0,e.timeStamp-grab.stamp-32)/70);
+      velocity.multiplyScalar(.48).addScaledVector(grab.flick,.62*recent).addScaledVector(lag,5.8);
+      velocity.clampLength(0,74);
+      if(grab.moved||velocity.lengthSq()>.01)flight={age:0,returning:false};
+    }else flight={age:0,returning:true};
+    dropCapture();controls.enabled=true;canvas.style.cursor='grab';dirty=true;
+  }
+  // Capture before OrbitControls sees the drag, leaving other gestures alone.
+  canvas.addEventListener('pointerdown',catchMoon,true);
+  canvas.addEventListener('pointermove',e=>{
+    if(grab&&e.pointerId===grab.id){e.stopImmediatePropagation();aimMoon(e)}
+  },true);
+  for(const evt of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(evt,throwMoon,true);
+  function impact(){
+    dropCapture();flight=null;start=null;controls.enabled=false;flash=0;
+    document.body.classList.add('travel');canvas.style.cursor='default';
+    fade.style.background='#fff';fade.style.opacity=reduced.matches?0:1;
+    dirty=true;
+  }
+  function moveMoon(dt){
+    if(!grab&&!flight)return;
+    if(flight){
+      flight.age+=dt;
+      probe.copy(lunar.position).project(camera);
+      if(!flight.returning&&(flight.age>1.5||Math.abs(probe.x)>1.12||Math.abs(probe.y)>1.12)){
+        flight.returning=true;velocity.multiplyScalar(.18);
+      }
+    }
+    // Fixed-size substeps keep the spring stable even in software rendering.
+    const steps=Math.max(1,Math.ceil(dt*120)),h=dt/steps;
+    for(let i=0;i<steps;i++){
+      const returning=flight?.returning;
+      if(grab||returning){
+        const target=grab?grab.target:moonHome;
+        const k=grab?420:34,drag=grab?36:11;
+        accel.subVectors(target,lunar.position).multiplyScalar(k).addScaledVector(velocity,-drag);
+        velocity.addScaledVector(accel,h).clampLength(0,100);
+      }else velocity.multiplyScalar(Math.exp(-1.46*h));
+      lunar.position.addScaledVector(velocity,h);
+      lunar.rotation.y+=h*velocity.x*.105;
+      lunar.rotation.x-=h*velocity.y*.105;
+      if(!returning&&lunar.position.distanceToSquared(earth.position)<(18.8+1.53)**2){
+        impact();return;
+      }
+      if(returning&&lunar.position.distanceToSquared(moonHome)<.001&&velocity.lengthSq()<.05){
+        resetMoon();return;
+      }
+    }
+  }
+  function placeNorthYork(){
+    place(false);
+    yorkMode=true;cabin.visible=glow.visible=false;
+    scene.background=null;
+    if(renderer)renderer.setClearColor(0xffffff,0);
+    preparePhoto();
+    document.body.classList.add('york');
+    document.title='North York Centre · Ryan Su';
+    document.querySelector('main').setAttribute('aria-label','Four frogs at North York Civic Centre, Toronto. Drag to rotate or tap a frog to make it hop.');
+    nav.setAttribute('aria-label','North York controls');
+    sound.hidden=true;backLink.lastChild.textContent='Space';backLink.href='#space';
+    fill.color.setHex(0xfffbf5);fill.groundColor.setHex(0xded4cb);sun.intensity=1.9;
+    frogs.forEach((f,i)=>{
+      f.base.position.set(...[[-2.57,0,-1.52],[2.52,0,-1.3],[-1.22,0,1.1],[1.24,0,1.22]][i]);
+      f.shadow.material.color.setHex(0x3b3541);
+      f.shadow.material.transparent=true;f.shadow.material.opacity=.42;
+    });
+    home();
+  }
+  function impactFrame(dt){
+    flash+=dt;
+    const duration=reduced.matches ? .52 : .18;
+    if(reduced.matches)fade.style.opacity=smooth(flash/duration);
+    if(flash>=duration){
+      fade.style.opacity=1;
+      history.pushState(null,'','#north-york');
+      placeNorthYork();revealTime=0;controls.enabled=false;
+    }
+  }
   // The same meshes can be drawn with a small depth buffer on WebGL-disabled devices.
   function softwareView(){
-    const ctx=canvas.getContext('2d',{alpha:false});
+    const ctx=canvas.getContext('2d',{alpha:true});
     const normal=new THREE.Vector3(),a=new THREE.Vector3(),b=new THREE.Vector3();
     const light=sun.position.clone().normalize(),colour=new THREE.Color();
     let w,h,pixels,zBuffer,bitmap;
@@ -709,7 +870,7 @@ try {
     }
     const pool=new WeakMap(),frustum=new THREE.Frustum(),vp=new THREE.Matrix4();
     function render(){
-      pixels.fill(spaceMode?0xff280e08:cityMode||path.visible?0xff361910:0xff5d4734);zBuffer.fill(2);
+      pixels.fill(yorkMode?0:spaceMode?0xff280e08:cityMode||path.visible?0xff361910:0xff5d4734);zBuffer.fill(2);
       scene.updateMatrixWorld();camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
       const k=h*camera.projectionMatrix.elements[5]/2;
@@ -735,7 +896,7 @@ try {
             const ambient=.49+normal.y*.19;
             a.copy(p.world).add(q.world).add(r.world).multiplyScalar(-1/3).add(glow.position);
             const distanceSquared=a.lengthSq();
-            const warm=Math.max(0,normal.dot(a.normalize()))*glow.intensity/(3.14*(1+distanceSquared));
+            const warm=Math.max(0,normal.dot(a.normalize()))*(glow.visible?glow.intensity:0)/(3.14*(1+distanceSquared));
             if(cityMode){
               const floorLight=Math.max(0,normal.y);
               const lit=.43+sunAmount*.72+.15*floorLight;
@@ -748,7 +909,7 @@ try {
             colour.b*=ambient+sunAmount*.82+.05*warm;
             }
           }
-          const hex=colour.getHex(),rgb=0xff000000|((hex&255)<<16)|(hex&65280)|(hex>>16);
+          const hex=colour.getHex(),rgb=((yorkMode&&o.material.transparent?107:255)<<24)|((hex&255)<<16)|(hex&65280)|(hex>>16);
           if(p.screen&&q.screen&&r.screen)triangle(p.screen,q.screen,r.screen,rgb);
           else{
             const clipped=[];
@@ -768,13 +929,16 @@ try {
   let dirty=true,time=0,last=0,first=true;
   function lens(){
     camera.fov=spaceMode?49:cityMode?(camera.aspect<.82?61:53):(camera.aspect<.82?50:41);
+    camera.far=spaceMode?390:100;
     camera.updateProjectionMatrix();
+    controls.zoomSpeed=spaceMode?3.1:1;
     controls.minDistance=cityMode?5:5.5;
-    controls.maxDistance=spaceMode?Math.max(18,10/camera.aspect):cityMode?Math.max(20,14/camera.aspect):Math.max(23,15/camera.aspect);
+    controls.maxDistance=spaceMode?Math.max(112,46/camera.aspect):cityMode?Math.max(20,14/camera.aspect):Math.max(23,15/camera.aspect);
     controls.maxPolarAngle=spaceMode?PI*.83:cityMode?PI*.49:PI*.508;
   }
   function home(){
-    if(trip&&!cityMode||launch)return;
+    if(trip&&!cityMode||launch||flash!==null)return;
+    if(spaceMode)resetMoon();
     if(pan){pan=null;controls.enabled=true}
     lens();
     // Consume remaining orbit momentum before restoring the starting view.
@@ -792,6 +956,10 @@ try {
     }else if(spaceMode){
       controls.target.set(0,.35,0);
       camera.position.set(0,.35,Math.max(10.65,8.8/camera.aspect));
+    }else if(yorkMode){
+      const d=Math.max(12.6,11.8/camera.aspect);
+      controls.target.set(0,.7+.15*d,0);
+      camera.position.set(0,controls.target.y+.32*d,d);
     }
     controls.update();dirty=true;
   }
@@ -801,7 +969,7 @@ try {
     camera.aspect=w/h;
     lens();
     if(renderer)renderer.setSize(w,h,false);else cpu.resize(w,h);
-    if(first||(changedOrientation||playing||spaceMode)&&!trip&&!launch){home();first=false}
+    if(first||(changedOrientation||playing||yorkMode)&&!trip&&!launch){home();first=false}
     dirty=true;
   }
   resize();window.addEventListener('resize',resize);
@@ -818,7 +986,7 @@ try {
   function hit(e){
     pointer.set(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight);
     ray.setFromCamera(pointer,camera);
-    if(trip||launch||revealTime!==null)return;
+    if(trip||launch||flash!==null||revealTime!==null)return;
     const hitFrog=ray.intersectObjects(spaceMode?frogs.map(f=>f.model):targets,spaceMode)[0];
     if(cityMode){
       // Enlarge touch targets a little, but never choose a neighbouring column.
@@ -832,7 +1000,7 @@ try {
       });
       return found;
     }
-    if(!spaceMode&&!cityMode&&front.visible&&camera.position.z<8.1){
+    if(!spaceMode&&!cityMode&&!yorkMode&&front.visible&&camera.position.z<8.1){
       const door=ray.intersectObject(hinge,true)[0];
       if(door&&(!hitFrog||door.distance<hitFrog.distance)){
         const first=ray.intersectObject(cabin,true).find(item=>{
@@ -849,7 +1017,7 @@ try {
   canvas.addEventListener('pointercancel',()=>{start=null});
   canvas.addEventListener('pointermove',e=>{
     if(start&&Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)>6)start=null;
-    canvas.style.cursor=e.buttons?'grabbing':!cityMode&&hit(e)!==undefined?'pointer':'grab';
+    canvas.style.cursor=e.buttons?'grabbing':!cityMode&&(overMoon(e)||hit(e)!==undefined)?'pointer':'grab';
   });
   canvas.addEventListener('pointerup',e=>{
     if(!trip&&start&&e.pointerId===start.pointerId&&e.button===0&&Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)<7){
@@ -862,11 +1030,15 @@ try {
   });
   const relative=new THREE.Vector3();
   function place(inCity){
+    resetMoon();flash=null;yorkMode=false;
+    document.body.classList.remove('york');
+    if(!scene.background)scene.background=new THREE.Color();
     spaceMode=space.visible=false;
     playing=false;pan=launch=null;revealTime=null;
     canvas.style.cursor='grab';
     for(const f of frogs){
       f.row=0;f.move=null;
+      f.shadow.material.transparent=false;f.shadow.material.opacity=1;
       f.helmet.visible=false;f.shadow.visible=true;f.shadow.scale.x=.97;
       f.model.rotation.set(0,f.heading,0);f.model.scale.setScalar(1);f.model.position.y=.09;
       if(inCity)f.base.position.copy(f.route[0]);
@@ -937,20 +1109,24 @@ try {
   function restore(){
     trip=null;controls.enabled=true;fade.style.opacity=0;
     document.body.classList.remove('travel');
-    if(location.hash==='#space')placeSpace();else place(location.hash==='#city');
+    fade.style.background='#000';
+    if(location.hash==='#north-york')placeNorthYork();
+    else if(location.hash==='#space')placeSpace();else place(location.hash==='#city');
   }
   window.addEventListener('popstate',restore);
-  if(location.hash==='#city'||location.hash==='#space')restore();
+  if(['#city','#space','#north-york'].includes(location.hash))restore();
   function draw(now){
     if(now-last<(cpu?40:16))return;
     const delta=Math.min(.07,(now-last)*.001);last=now;
-    if(trip)travel(delta);else if(!pan&&!launch&&revealTime===null)controls.update();
-    if(!dirty&&!animate&&!trip&&!launch&&revealTime===null)return;
+    if(flash!==null)impactFrame(delta);
+    else if(trip)travel(delta);
+    else if(!pan&&!launch&&!grab&&revealTime===null)controls.update();
+    if(!dirty&&!animate&&!trip&&!launch&&!grab&&!flight&&flash===null&&revealTime===null)return;
     if(revealTime!==null){
       revealTime+=delta;
       fade.style.opacity=1-smooth(revealTime/.74);
       if(revealTime>=.74){
-        revealTime=null;controls.enabled=true;document.body.classList.remove('travel');
+        revealTime=null;controls.enabled=true;fade.style.background='#000';document.body.classList.remove('travel');
       }
     }
     dirty=false;
@@ -959,7 +1135,10 @@ try {
     stove.visible=!trip&&(back.visible||camera.position.y>9);
     if(animate)time+=delta;
     if(cityMode){cityTick();crossing(animate?delta:0)}
-    if(spaceMode)drift();
+    if(spaceMode){
+      drift();
+      if(flash===null)moveMoon(delta);
+    }
     for(const {o,x,y,rate} of snow){
       o.position.x=x+.14*sin(time*.52+y);
       o.position.y=7-(y+rate*time)%6;
