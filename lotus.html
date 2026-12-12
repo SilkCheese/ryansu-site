@@ -21,9 +21,6 @@ svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round;st
 button[aria-pressed=true] .off,button[aria-pressed=false] .on{display:none}
 
 #fade{position:fixed;inset:0;pointer-events:none;background:#000;opacity:0}
-body.york main{background:white}
-#square{display:none;position:absolute;width:100%;height:100%;object-fit:cover;object-position:center bottom}
-body.york #square.ready{display:block}
 body.travel nav{visibility:hidden}
 body.travel canvas{cursor:default}
 </style>
@@ -674,7 +671,6 @@ try {
   }
   function placeSpace(){
     place(false);
-    preparePhoto();
     spaceMode=space.visible=true;cabin.visible=false;glow.visible=false;
     scene.background.setHex(deep);
     fill.color.setHex(0xd2dcff);fill.groundColor.setHex(0xa4a5e7);
@@ -691,32 +687,305 @@ try {
   const moonHome=lunar.position.clone();
   const velocity=new THREE.Vector3(),accel=new THREE.Vector3(),probe=new THREE.Vector3();
   let grab=null,flight=null,flash=null;
-  // The photo stays behind a solid stone ledge so feet and shadows
-  // remain anchored when orbiting the group.
-  const ledge=sub(scene,0,0,0);
-  ledge.visible=false;
-  const stone=new THREE.CylinderGeometry(1,1,1,12);
-  for(const [y,h,rx,rz,tint] of [
-    [-1.74,3.10,4.19,2.74,0x8e8580],
-    [-.16,.08,4.26,2.79,0x645d5a],
-    [-.02,.20,4.46,2.94,0xc4bbb2]
-  ]){
-    const layer=mesh(ledge,material(tint),[0,y,0],[rx,h,rz],stone);
-    layer.castShadow=false;
-  }
-  const torontoPhoto=new Image();
-  torontoPhoto.id='square';torontoPhoto.alt='';
-  torontoPhoto.onload=()=>{
-    torontoPhoto.classList.add('ready');
-    ledge.visible=yorkMode;dirty=true;
-  };
-  canvas.before(torontoPhoto);
-  function preparePhoto(){
-    if(torontoPhoto.src)return;
-    // North York Civic Centre, GTD Aquitaine (2008), public domain.
-    // https://commons.wikimedia.org/wiki/File:North_York_Civic_Centre.jpg
-    torontoPhoto.referrerPolicy='no-referrer';
-    torontoPhoto.src='https://upload.wikimedia.org/wikipedia/commons/5/58/North_York_Civic_Centre.jpg';
+  // Mel Lastman Square. All scenery shares the frogs' world coordinates.
+  const square=sub(scene,0,0,0);
+  square.visible=false;
+  const haze=0xffebd7;
+  let yorkTick,staticPlaza;
+  function buildSquare(){
+    const fixed=sub(square,0,0,0);
+    if(!renderer)staticPlaza=fixed;
+    let seed=4849;
+    const rand=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+    const pick=a=>a[Math.floor(rand()*a.length)];
+    const cream=0xf4d7ae,sand=0xceb29d,granite=0x99827d,iron=0x283442,teal=0x405368;
+    const leaf=new THREE.DodecahedronGeometry(1),globeLamp=solid(0xfff3cb);
+    const box=(...args)=>block(fixed,...args);
+    function ballAt(x,y,z,sx,sy,sz,c,shape=leaf){
+      const o=mesh(fixed,material(c),[x,y,z],[sx,sy,sz],shape);
+      o.castShadow=false;return o;
+    }
+    // Single-stroke letters built into the building fascias, including the software view.
+    const glyphs={
+      C:'060110506166',E:'06006066 3034',H:'0060 0666 3036',
+      I:'0161 0002 6062',K:'0060 063066',N:'60006606',O:'010516566561501001',
+      R:'60000516263530 3266',T:'0006 0363',V:'006306',Y:'003306 3363'
+    };
+    function lettering(g,text,x,y,z,h,c){
+      const unit=h/6,width=s=>s===' '?4:s==='I'?4:8;
+      let pen=x-([...text].reduce((sum,s)=>sum+width(s),0)-2)*unit/2;
+      for(const s of text){
+        if(s!==' ')for(const line of glyphs[s].split(' ')){
+          for(let j=0;j<line.length-2;j+=2){
+            const [a,b,d,e]=line.slice(j,j+4).split('').map(Number);
+            const bar=block(g,pen+(b+e)*unit*.5,y+(3-(a+d)*.5)*unit,z,
+              unit*(Math.hypot(e-b,a-d)+.63),unit*.89,unit*.6,c);
+            bar.rotation.z=Math.atan2(a-d,e-b);
+          }
+        }
+        pen+=width(s)*unit;
+      }
+    }
+
+    // Warm, receding skyline. Keep the centre open above the civic building.
+    if(renderer){
+      const skyGeo=new THREE.SphereGeometry(151,32,48);
+      const attr=skyGeo.attributes.position,values=[];
+      for(let i=0;i<attr.count;i++){
+        const t=Math.min(1,Math.max(0,attr.getY(i)/73));
+        const tint=new THREE.Color(haze).lerp(new THREE.Color(0x80c6ed),Math.sqrt(t));
+        values.push(tint.r,tint.g,tint.b);
+      }
+      skyGeo.setAttribute('color',new THREE.Float32BufferAttribute(values,3));
+      const dome=new THREE.Mesh(skyGeo,new THREE.MeshBasicMaterial({side:THREE.BackSide,vertexColors:true,fog:false,depthWrite:false}));
+      dome.renderOrder=-1;square.add(dome);
+    }
+    function highrise(x,z,w,d,floors,kind){
+      const h=2.05*floors,shade=[0x7291a6,0x57778e,0x807c85,0x688b96][kind];
+      const trim=[0xc3d1d6,0x93a7b4,0xe6c6ac,0xaac4c9][kind];
+      box(x,h/2,z,w,h,d,shade);
+      for(let i=0;i<floors;i++){
+        box(x,i*2.05+.24,z,w+.43,kind===2?.79:.32,d+.43,trim);
+        if(i%3!==1){
+          const j=rand()-.5;
+          box(x+j*(w-2),i*2.05+1.31,z-Math.sign(z)*(d/2+.024),1.4,.88,.065,pick([0xacc8d7,0xffdbab,0x4f697f]));
+        }
+      }
+      for(const side of [-1,1]){
+        box(x+side*w*.42,h/2,z,.36,h,d+.3,trim);
+        box(x,h/2,z+side*d*.37,w+.3,h,.33,trim);
+      }
+      box(x,h,z,w+.55,.5,d+.55,trim);
+      box(x,h+1,z,w*.61,2,d*.65,shade);
+      if(kind===1)box(x+1,h+3,z,.14,4,.14,iron);
+    }
+    for(const side of [-1,1]){
+      for(let k=-2;k<=2;k++){
+        highrise(side*(40+rand()*12),k*17,12,12,8+Math.floor(rand()*12),Math.floor(rand()*4));
+        if(k!==0||side>0)highrise(k*16+rand()*2,side*(47+rand()*7),11,11,6+Math.floor(rand()*9),Math.floor(rand()*4));
+      }
+    }
+    highrise(-28,-25,10,12,13,2);highrise(27,-28,11,13,15,1);
+    highrise(-26,1,10,15,8,3);highrise(28,4,12,13,11,0);
+    for(let i=0;i<26;i++){
+      const a=i*2.4,h=10+rand()*17;
+      box(74*sin(a),h*.5,74*cos(a),14,h,13,0x8993a9);
+    }
+    // Stone and bronze base, glazed atrium, inclined blue window bands.
+    box(0,5.45,-29,36,10.9,9,0xd9b78b);
+    box(1,11.15,-29,6,2,5,cream);
+    box(0,1.85,-24,37,3.7,5,teal);
+    for(let j=-10;j<=10;j++){
+      box(1.73*j,1.85,-21.43,.12,3.6,.15,iron);
+      if(j!==0&&j%3===0)box(j*1.73,1.8,-21.13,.68,3.6,.8,cream);
+    }
+    for(let j=-1;j<=1;j++){
+      box(1.55*j,1.73,-21.07,1.51,2.64,.18,0x7194a3);
+      box(1.55*j+.51,1.64,-20.91,.08,.85,.1,cream);
+    }
+    box(0,3.65,-21.86,38,.4,3.86,cream);
+    const facade=sub(fixed,0,3.85,-20.7);
+    facade.rotation.x=-.602;
+    block(facade,0,3.9,-.24,37.4,7.8,.43,teal);
+    for(let k=0;k<6;k++){
+      for(let j=-11;j<=11;j++){
+        const glassTint=Math.abs(j)<=2?pick([0x3e596f,0x557592,0x4d6980]):
+          pick([0x63778c,0x788ca5,0x677f95,0x91a2b0,0x908c96]);
+        block(facade,j*1.62,k*1.3+.64,0,1.59,1.22,.08,glassTint);
+        if(Math.abs(j)>2)block(facade,j*1.62,k*1.3+.94,.055,1.58,.39,.05,rand()<.12?0xeac3a2:0x40566d);
+      }
+    }
+    for(let i=-23;i<=23;i+=2)block(facade,i*.81,3.9,.12,.102,7.86,.24,0x364457);
+    block(facade,0,7.81,0,37.8,.16,.5,0x414858);
+    box(0,3.74,-19.95,15.9,1.26,.38,iron);
+    lettering(fixed,'NORTH YORK CIVIC CENTRE',0,3.76,-19.72,.57,globeLamp);
+    for(let i=0;i<3;i++)box(0,.11+i*.13,-20.26-i*.37,14,.18,4.5-i*.72,sand);
+    for(const dir of [-1,1]){
+      for(let k=0;k<4;k++)box(dir*(3.6+1.77*k),2.45,-21.36,1.36,.1,.15,globeLamp);
+      box(dir*6.95,1.86,-20.07,.26,3.72,.28,iron);
+    }
+    // Canada flag on the terrace.
+    const poleX=-8.25;
+    oval(fixed,poleX,4.55,-17,.075,9,.075,iron);
+    ballAt(poleX,9.1,-17,.14,.14,.14,cream);
+    const red=solid(0xe43136);
+    box(poleX+1.42,8.22,-17,2.84,1.42,.055,solid(0xfff9ed));
+    for(const side of [-1,1])box(poleX+1.42+side*1.065,8.22,-17,.71,1.43,.075,red);
+    const maple=new THREE.Shape();
+    const edge=[[0,.62],[.14,.36],[.26,.43],[.2,.04],[.37,.21],[.4,.11],[.6,.15],[.53,-.07],[.61,-.1],[.28,-.33],[.32,-.42],[.03,-.38],[.03,-.58]];
+    maple.moveTo(...edge[0]);
+    for(const v of edge.slice(1))maple.lineTo(...v);
+    for(const [x,y] of edge.reverse())maple.lineTo(-x,y);
+    const mapleGeo=new THREE.ShapeGeometry(maple);
+    for(const sign of [-1,1])ballAt(poleX+1.42,8.22,-17+sign*.04,1,1,1,red,mapleGeo).rotation.y=sign===1?0:PI;
+
+    // Plaza, running bonds and curved stone pool with reflected bands of colour.
+    box(0,-.32,0,178,.53,178,0xb7aca5);
+    box(0,-.025,0,43,.18,39,0xb69e91);
+    const poolZ=-10.5;
+    for(let j=-10;j<=9;j++)for(let i=-6;i<=6;i++){
+      const x=(i+(j%2)*.5)*2.65,z=j*1.8;
+      if((x/6.7)**2+((z-poolZ)/5)**2<1)continue;
+      const tint=pick([0xe9cfb4,0xe3c8ae,0xe7cdb2,0xdec3ac,0xe5caaf,0xe9ceb2]);
+      box(x,.07,z,2.626,.022,1.776,tint);
+    }
+    for(const side of [-1,1]){
+      box(side*6,.083,0,.31,.004,29,granite);
+      box(side*6.33,.083,0,.08,.004,29,granite);
+    }
+
+    for(const [r,h,y,c] of [[9.5,.31,.215,granite],[9.56,.13,.425,cream],[9.13,.07,.51,0x417484],[8.98,.04,.559,0x58b6bc],[8.5,.01,.589,0x70ccd0]]){
+      oval(fixed,0,y,poolZ,r,h,r*.68,c);
+    }
+    const ripples=[];
+    for(let i=0;i<69;i++){
+      const a=i*2.4,r=Math.sqrt(rand())*8.24;
+      const x=r*cos(a),z=poolZ+.67*r*sin(a);
+      const colour=pick(z<poolZ?[0x5396ac,0x629ab3,0xffecd2,0x5399a7]:[0xd8f5ed,0x89ded8,0x57afbc]);
+      const ripple=block(square,x,.606+i*.0003,z,.6,.012,.04+rand()*.11,material(colour));
+      ripples.push({ripple,x});
+    }
+    const jets=[],spray=solid(0xe7fffa);
+    for(const x of [-4,0,4]){
+      oval(fixed,x,.64,poolZ,.84,.13,.84,0x9be6dd);
+      oval(fixed,x,.72,poolZ,.48,.14,.48,spray);
+      const jet=sub(square,x,.71,poolZ);
+      jets.push(jet);
+      for(let j=0;j<7;j++){
+        const a=j*2.4,r=j===0?0:.23;
+        const h=(x===0?2.55:1.52)*(j===0?1:.49+.27*rand());
+        const column=mesh(jet,j%2?spray:material(0xb3f1f1),[r*sin(a),h*.5,r*cos(a)],[.118,h,.118],cone);
+        column.rotation.z=-.28*sin(a);column.rotation.x=.28*cos(a);column.castShadow=false;
+        ballAt(x+sin(a)*.84,.614,poolZ+cos(a)*.75,.21,.027,.12,spray);
+      }
+    }
+    const drops=[],dropGeo=new THREE.OctahedronGeometry(1);
+    for(let i=0;i<69;i++){
+      const o=mesh(square,spray,[0,0,0],[.045,.077,.045],dropGeo);
+      o.castShadow=false;
+      drops.push({o,x:4*(i%3-1),a:rand()*2*PI,offset:rand(),height:.75+rand()*1.28});
+    }
+    // Autumn maples, low flower beds, wood slat benches and globe lights.
+    const palettes=[[0xba412c,0xe7592b,0xff8532],[0xdb8025,0xffab26,0xffcd45],[0x607441,0x839947,0xc1bc43],[0xa43b29,0xcc3926,0xf36731]];
+    function tree(x,z,h,k){
+      const tones=palettes[k];
+      oval(fixed,x+h*.29,.093,z-h*.31,h*.47,.008,h*.34,0xb39988);
+      if(z>=-16&&z<=14)oval(fixed,x,.64,z,h*.2,.015,h*.21,0x657341);
+      box(x,h*.28,z,.41,h*.56,.41,0x5b3e38);
+      for(const s of [-1,1])box(x+s*.42,h*.42,z,.21,h*.32,.21,0x69463b).rotation.z=-s*.61;
+      for(let j=0;j<8;j++){
+        const a=j*2.4,r=j===7?0:h*(.12+.1*rand()),size=h*(.175+.095*rand());
+        const crown=ballAt(x+r*cos(a),h*(j===7?.84:.54+j*.035),z+r*sin(a),size,size*1.08,size,tones[j<3?0:j<6?1:2]);
+        crown.rotation.y=a;
+      }
+    }
+    function bench(x,z,angle){
+      const g=sub(fixed,x,0,z,angle);
+      block(g,.32,.092,-.41,3.58,.011,1.24,0xb19585);
+      for(const s of [-1,1]){
+        block(g,s*1.17,.44,0,.18,.76,.76,iron);
+        block(g,s*1.17,.96,-.35,.13,1.26,.12,iron);
+      }
+      for(let j=0;j<3;j++){
+        block(g,0,.81,-.26+j*.29,3.52,.13,.245,0xb76134);
+        block(g,0,1.04+j*.24,-.25,3.52,.192,.113,0xcc713e);
+      }
+    }
+    function lamp(x,z){
+      const shade=box(x+1.04,.097,z-1.22,.12,.006,3.23,0xab9488);
+      shade.rotation.y=-.706;
+      oval(fixed,x+2.16,.098,z-2.48,.38,.008,.43,0xab9488);
+      oval(fixed,x,2.37,z,.082,4.64,.082,iron);
+      oval(fixed,x,.56,z,.19,.96,.19,iron);
+      oval(fixed,x,4.58,z,.27,.2,.27,iron);
+      ballAt(x,4.99,z,.42,.48,.42,globeLamp,orb);
+      oval(fixed,x,5.38,z,.27,.1,.27,iron);
+    }
+    for(const side of [-1,1]){
+      box(side*15,.32,-1,6.5,.49,34,sand);
+      box(side*15,.59,-1,6.22,.08,33.6,0x8e9c50);
+      for(let j=0;j<7;j++)tree(side*(13.8+rand()*2),5*j-16,5.6+rand()*3.3,(j+(side===1?1:0))%4);
+      for(let j=0;j<4;j++)tree(side*(12+j*4),-19.2,5.9+rand()*2,j%4);
+      for(const z of [-14,-4.5,6.5,15.1])lamp(side*11.36,z);
+      for(const z of [-9,1,10])bench(side*10.7,z,-side*PI/2);
+      bench(side*7.8,-3,-side*.48);
+      for(let j=0;j<44;j++){
+        ballAt(side*(12.3+rand()*.68),.84,-17+j*.75,.68,.45+rand()*.48,.66,pick([0x78964c,0x577c4d,0x94a33e]));
+      }
+      for(let i=0;i<55;i++){
+        const x=side*(i<21?rand()*7:6+rand()*5),z=rand()*13-4;
+        const m=box(x,.096,z,.075+rand()*.16,.02,.07+rand()*.063,pick([0xb6592f,0xd87923,0xe49327,0xb24930]));
+        m.rotation.y=rand()*PI;
+      }
+    }
+
+    // Reverse view, across Yonge Street toward the Line 1 entrance.
+    box(0,-.032,25,134,.086,12,0x565866);
+    for(let i=-11;i<=11;i++){
+      for(const z of [22,28])box(i*5,.028,z,2.66,.015,.13,0xf7e8d0);
+    }
+    box(0,.026,25,130,.02,.15,0xffba4e);
+    for(const s of [-1,1]){
+      box(0,.1,25+s*6,98,.18,.36,sand);
+      box(0,.057,25+s*7.85,98,.131,3.4,0xd0bfb2);
+      for(let i=0;i<11;i++)box(s*13,.045,19.8+i*1.03,4,.026,.46,0xf4e6d7);
+      for(let j=0;j<4;j++){
+        const x=s*(13+j*7.8);
+        box(x,3,36,7.74,6,6,pick([0xa4634d,0xe6bc88,0x957269]));
+        box(x,1.8,32.97,6.8,2.96,.25,teal);
+        box(x,3.49,32.48,7.32,.48,1.33,pick([0xca5342,0x316960,0xf6b143]));
+        for(let i=-1;i<=1;i++)box(x+i*2.26,4.85,32.94,1.46,1.54,.14,0x654d51);
+        tree(x,31.94,4+rand()*2,j%4);
+      }
+    }
+    const station=sub(fixed,0,0,36,PI);
+    block(station,0,4,0,18,8,7,0x3e6175);
+    for(let i=-6;i<=6;i++)block(station,i*1.43,4,3.56,.12,8,.22,0x93afbf);
+    block(station,0,4.82,4,18.2,1.42,2.8,iron);
+    block(station,0,5.64,4,18.22,.24,2.81,0xe73531);
+    lettering(station,'NORTH YORK CENTRE',.5,4.83,5.45,.65,globeLamp);
+    for(const s of [-1,1])block(station,s*7,2,4.64,.46,4,.46,cream);
+    const bus=sub(square,0,.03,22);
+    block(bus,0,1.42,0,10.5,2.25,2.5,0xe03429);
+    block(bus,0,2.21,0,10.56,1.83,2.54,0xfff1db);
+    block(bus,0,2.26,0,10.61,1.42,2.57,0x203749);
+    block(bus,-1,3.29,0,5.4,.34,2.22,0xcac8c6);
+    for(let i=-4;i<=4;i++)block(bus,i,2.23,0,.125,1.5,2.6,iron);
+    for(const s of [-1,1]){
+      block(bus,3.86,1.47,s*1.31,1.29,2.34,.06,iron);
+      for(const j of [-3.3,3])mesh(bus,material(0x222633),[j,.51,s*1.22],[1.35,1,1.35],wheel).rotation.x=PI/2;
+    }
+
+    // Batch static pieces once. The software rasterizer uses the original meshes.
+    if(renderer){
+      fixed.updateMatrixWorld(true);
+      const batches=new Map();
+      fixed.traverse(o=>{
+        if(!o.isMesh)return;
+        const key=o.geometry.id+'-'+o.material.type;
+        if(!batches.has(key))batches.set(key,[]);
+        batches.get(key).push(o);
+      });
+      for(const parts of batches.values()){
+        const m=parts[0].material.clone();m.color.setHex(0xffffff);
+        const batch=new THREE.InstancedMesh(parts[0].geometry,m,parts.length);
+        parts.forEach((o,i)=>{batch.setMatrixAt(i,o.matrixWorld);batch.setColorAt(i,o.material.color)});
+        batch.receiveShadow=true;square.add(batch);
+      }
+      square.remove(fixed);
+    }
+    yorkTick=t=>{
+      bus.position.x=((t*5.4+40)%102)-51;
+      ripples.forEach(({ripple,x},i)=>{
+        ripple.position.x=x+.18*sin(t*1.2+i);
+        ripple.scale.x=.68+.39*cos(t*1.49+i*7);
+      });
+      jets.forEach((jet,i)=>jet.scale.y=1+.08*sin(t*3+i));
+      for(const {o,x,a,offset,height} of drops){
+        const u=(offset+t*.76)%1;
+        o.position.set(x+u*1.2*sin(a),.7+4*u*(1-u)*height*(x===0?1.3:.86),poolZ+u*1.2*cos(a));
+      }
+    };
   }
   function dropCapture(){
     const id=grab?.id;grab=null;
@@ -830,18 +1099,17 @@ try {
   function placeNorthYork(){
     place(false);
     yorkMode=true;cabin.visible=glow.visible=false;
-    ledge.visible=torontoPhoto.classList.contains('ready');
-    scene.background=null;
-    if(renderer)renderer.setClearColor(0xffffff,0);
-    preparePhoto();
-    document.body.classList.add('york');
+    if(!yorkTick)buildSquare();
+    square.visible=true;
+    scene.background.setHex(haze);
+    scene.fog=new THREE.Fog(haze,23,100);
     document.title='North York Centre · Ryan Su';
-    document.querySelector('main').setAttribute('aria-label','Four frogs at North York Civic Centre, Toronto. Drag to rotate or tap a frog to make it hop.');
+    document.querySelector('main').setAttribute('aria-label','Four frogs in Mel Lastman Square at North York Centre, Toronto. Drag to rotate, pinch or scroll to zoom, or tap a frog to make it hop.');
     nav.setAttribute('aria-label','North York controls');
     sound.hidden=true;backLink.lastChild.textContent='Space';backLink.href='#space';
-    fill.color.setHex(0xfffbf5);fill.groundColor.setHex(0xded4cb);sun.intensity=1.9;
+    fill.color.setHex(0xfffaf6);fill.groundColor.setHex(0xc8c3d6);sun.intensity=1.55;
     frogs.forEach((f,i)=>{
-      f.base.position.set(...[[-2.57,0,-1.52],[2.52,0,-1.3],[-1.22,0,1.1],[1.24,0,1.22]][i]);
+      f.base.position.set(...[[-2.91,0,-1.34],[2.96,0,-1.08],[-1.28,0,1.12],[1.27,0,1.34]][i]);
       f.shadow.material.color.setHex(0x3b3541);
       f.shadow.material.transparent=true;f.shadow.material.opacity=.42;
     });
@@ -862,11 +1130,11 @@ try {
     const ctx=canvas.getContext('2d',{alpha:true});
     const normal=new THREE.Vector3(),a=new THREE.Vector3(),b=new THREE.Vector3();
     const light=sun.position.clone().normalize(),colour=new THREE.Color();
-    let w,h,pixels,zBuffer,bitmap;
+    let w,h,pixels,zBuffer,bitmap,cache;
     function resize(width,height){
       const ratio=Math.min(1.5,Math.sqrt(1050000/(width*height)));
       w=canvas.width=Math.round(width*ratio);h=canvas.height=Math.round(height*ratio);
-      bitmap=ctx.createImageData(w,h);
+      cache=null;bitmap=ctx.createImageData(w,h);
       pixels=new Uint32Array(bitmap.data.buffer);zBuffer=new Float32Array(w*h);
     }
     function triangle(p,q,r,rgb){
@@ -885,14 +1153,26 @@ try {
         }
       }
     }
+    const mist=new THREE.Color(haze);
     const pool=new WeakMap(),frustum=new THREE.Frustum(),vp=new THREE.Matrix4();
     function render(){
-      pixels.fill(yorkMode?0:spaceMode?0xff280e08:cityMode||path.visible?0xff361910:0xff5d4734);zBuffer.fill(2);
       scene.updateMatrixWorld();camera.updateMatrixWorld();
-      frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+      vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      const reuse=yorkMode&&cache&&cache.matrix.elements.every((n,i)=>Math.abs(n-vp.elements[i])<1e-7);
+      if(reuse){
+        pixels.set(cache.pixels);zBuffer.set(cache.depth);
+      }else if(yorkMode){
+        const angle=controls.getPolarAngle();
+        for(let y=0;y<h;y++){
+          const t=Math.sqrt(Math.max(0,Math.min(1,(angle-PI*.5+Math.atan((1-2*y/h)/camera.projectionMatrix.elements[5]))*1.95)));
+          pixels.fill(0xff000000|((215+22*t)<<16)|((235-37*t)<<8)|(255-127*t),y*w,(y+1)*w);
+        }
+      }else pixels.fill(spaceMode?0xff280e08:cityMode||path.visible?0xff361910:0xff5d4734);
+      if(!reuse)zBuffer.fill(2);
+      frustum.setFromProjectionMatrix(vp);
       const k=h*camera.projectionMatrix.elements[5]/2;
       function project(v){return {x:w*.5-k*v.x/v.z,y:h*.5+k*v.y/v.z,z:1/v.z}}
-      scene.traverseVisible(o=>{
+      function raster(o){
         if(!o.isMesh||!frustum.intersectsObject(o))return;
         const g=o.geometry,pos=g.attributes.position,indices=g.index?.array;
         if(!pool.has(g))pool.set(g,Array.from({length:pos.count},()=>({world:new THREE.Vector3(),eye:new THREE.Vector3()})));
@@ -926,9 +1206,13 @@ try {
             colour.b*=ambient+sunAmount*.82+.05*warm;
             }
           }
-          const shadow=yorkMode&&o.material.transparent;
-          const hex=shadow&&ledge.visible?0x95867c:colour.getHex();
-          const rgb=((shadow&&!ledge.visible?107:255)<<24)|((hex&255)<<16)|(hex&65280)|(hex>>16);
+          if(yorkMode){
+            const depth=-(p.eye.z+q.eye.z+r.eye.z)/3;
+            const t=Math.min(1,Math.max(0,(depth-23)/77));
+            colour.lerp(mist,t*t*(3-2*t));
+          }
+          const hex=yorkMode&&o.material.transparent?0xa38978:colour.getHex();
+          const rgb=0xff000000|((hex&255)<<16)|(hex&65280)|(hex>>16);
           if(p.screen&&q.screen&&r.screen)triangle(p.screen,q.screen,r.screen,rgb);
           else{
             const clipped=[];
@@ -939,7 +1223,17 @@ try {
             for(let i=2;i<clipped.length;i++)triangle(clipped[0],clipped[i-1],clipped[i],rgb);
           }
         }
-      });
+      }
+      if(yorkMode){
+        if(!reuse){
+          staticPlaza.traverseVisible(raster);
+          cache??={matrix:new THREE.Matrix4(),pixels:new Uint32Array(w*h),depth:new Float32Array(w*h)};
+          cache.matrix.copy(vp);cache.pixels.set(pixels);cache.depth.set(zBuffer);
+        }
+        staticPlaza.visible=false;
+      }else cache=null;
+      scene.traverseVisible(raster);
+      if(yorkMode)staticPlaza.visible=true;
       ctx.putImageData(bitmap,0,0);
     }
     return {resize,render};
@@ -947,12 +1241,12 @@ try {
   const cpu=renderer?null:softwareView();
   let dirty=true,time=0,last=0,first=true;
   function lens(){
-    camera.fov=spaceMode?49:cityMode?(camera.aspect<.82?61:53):(camera.aspect<.82?50:41);
-    camera.far=spaceMode?390:100;
+    camera.fov=yorkMode?(camera.aspect<.82?61:51):spaceMode?49:cityMode?(camera.aspect<.82?61:53):(camera.aspect<.82?50:41);
+    camera.far=spaceMode?390:yorkMode?200:100;
     camera.updateProjectionMatrix();
     controls.zoomSpeed=spaceMode?3.1:1;
-    controls.minDistance=yorkMode?8:cityMode?5:5.5;
-    controls.maxDistance=spaceMode?Math.max(112,46/camera.aspect):cityMode?Math.max(20,14/camera.aspect):Math.max(23,15/camera.aspect);
+    controls.minDistance=yorkMode?5:cityMode?5:5.5;
+    controls.maxDistance=yorkMode?30:spaceMode?Math.max(112,46/camera.aspect):cityMode?Math.max(20,14/camera.aspect):Math.max(23,15/camera.aspect);
     controls.maxPolarAngle=spaceMode?PI*.83:yorkMode?PI*.47:cityMode?PI*.49:PI*.508;
   }
   function home(){
@@ -976,9 +1270,9 @@ try {
       controls.target.set(0,.35,0);
       camera.position.set(0,.35,Math.max(10.65,8.8/camera.aspect));
     }else if(yorkMode){
-      const d=Math.max(12.6,11.8/camera.aspect);
-      controls.target.set(0,.7+.193*d,0);
-      camera.position.set(0,controls.target.y+.32*d,d);
+      const d=Math.max(10.55,(camera.aspect<.82?7.75:9.8)/camera.aspect);
+      controls.target.set(0,2.92,0);
+      camera.position.set(.23,2.92+.145*d,d);
     }
     controls.update();dirty=true;
   }
@@ -1049,9 +1343,8 @@ try {
   });
   const relative=new THREE.Vector3();
   function place(inCity){
-    resetMoon();flash=null;yorkMode=ledge.visible=false;
-    document.body.classList.remove('york');
-    if(!scene.background)scene.background=new THREE.Color();
+    resetMoon();flash=null;yorkMode=square.visible=false;
+    scene.fog=null;
     spaceMode=space.visible=false;
     playing=false;pan=launch=null;revealTime=null;
     canvas.style.cursor='grab';
@@ -1140,6 +1433,17 @@ try {
     if(flash!==null)impactFrame(delta);
     else if(trip)travel(delta);
     else if(!pan&&!launch&&!grab&&revealTime===null)controls.update();
+    // Lift the view as the orbit expands beyond the open paving.
+    if(yorkMode){
+      const d=camera.position.distanceTo(controls.target);
+      const y=Math.min(2.92,.98+.37*(d-5));
+      camera.position.y+=y-controls.target.y;controls.target.y=y;
+      const lift=Math.min(7.6,Math.sqrt(Math.max(0,d*d-10.82*10.82)));
+      const limit=Math.acos(Math.max(.04,lift/d,(d-10.8)*1.11/d));
+      if(controls.getPolarAngle()>limit+.00001){
+        controls.maxPolarAngle=limit;controls.update();controls.maxPolarAngle=PI*.47;
+      }
+    }
     if(!dirty&&!animate&&!trip&&!launch&&!grab&&!flight&&flash===null&&revealTime===null)return;
     if(revealTime!==null){
       revealTime+=delta;
@@ -1153,6 +1457,7 @@ try {
     for(const {g,normal} of walls)g.visible=(trip&&g===front)||relative.subVectors(camera.position,g.position).dot(normal)>.42;
     stove.visible=!trip&&(back.visible||camera.position.y>9);
     if(animate)time+=delta;
+    if(yorkMode)yorkTick(time);
     if(cityMode){cityTick();crossing(animate?delta:0)}
     if(spaceMode){
       drift();
@@ -1185,3 +1490,4 @@ try {
 }
 </script>
 </body></html>
+
