@@ -110,7 +110,6 @@ body.keyboard #source{height:clamp(44px,calc(var(--available) - 126px),330px);ma
 body.keyboard #editor header,body.keyboard #editor footer{min-height:0;padding:4px 12px}
 body.keyboard #editor #run{min-height:36px}
 body.keyboard nav{visibility:hidden}
-#winding{position:fixed;display:none;pointer-events:none;transform:translate(-50%,-50%) scaleX(-1) rotate(-90deg);height:auto;filter:drop-shadow(0 0 4px #ffbd42)}
 #heavens{pointer-events:none}
 body.rewinding{cursor:default}
 body.rewinding main,body.rewinding #editor,body.rewinding canvas{pointer-events:none!important}
@@ -121,10 +120,6 @@ body.rewinding main,body.rewinding #editor,body.rewinding canvas{pointer-events:
 <main aria-label="A wooden cabin with four frogs on a rug. Drag to turn the view, scroll or pinch to zoom, or tap a frog to make it hop.">
 <div id="streams" hidden aria-hidden="true"></div>
 <canvas></canvas>
-<svg id="winding" viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="#ffeda4">
-  <circle cx="50" cy="50" r="46" stroke-width="1.5" opacity=".54"/>
-  <circle cx="50" cy="50" r="46" stroke-width="4" pathLength="1" stroke-linecap="round"/>
-</svg>
 <div id="status" role="status">Loading…</div>
 </main>
 <section id="editor" hidden aria-label="HTML puzzle">
@@ -144,7 +139,7 @@ body.rewinding main,body.rewinding #editor,body.rewinding canvas{pointer-events:
 <nav aria-label="Cabin controls">
 <a href="./"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Pond</a>
 <button id="reset" aria-label="Reset view" title="Reset view"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg></button>
-<button id="sound" aria-pressed="false" aria-label="Fire sounds" title="Fire sounds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M15 9q3 3 0 6m3-9q6 6 0 12"/></svg></button>
+<button id="sound" aria-pressed="false" aria-label="Mute game sounds" title="Mute game sounds"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M15 9q3 3 0 6m3-9q6 6 0 12"/></svg></button>
 <button id="motion" aria-pressed="true" aria-label="Animation" title="Pause animation"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="on" d="M8 6v12m8-12v12" stroke-width="3"/><path class="off" d="m7 5 11 7-11 7z"/></svg></button>
 </nav>
 <div id="fade" aria-hidden="true"></div>
@@ -155,35 +150,6 @@ const motion=document.querySelector('#motion'),sound=document.querySelector('#so
 const canvas=document.querySelector('canvas'),status=document.querySelector('#status');
 let animate=!reduced.matches;
 const {sin,cos,PI,random}=Math;
-// Fire ambience is opt-in. Slow filtered noise and short random pops share a gain control.
-let audio,enabled=false;
-function hearth(){
-  const ctx=new AudioContext(),mix=ctx.createGain();
-  mix.gain.value=.12;mix.connect(ctx.destination);
-  const buf=ctx.createBuffer(1,ctx.sampleRate*5,ctx.sampleRate),samples=buf.getChannelData(0);
-  for(let i=0;i<samples.length;i++)samples[i]=random()*2-1;
-  const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter();
-  source.buffer=buf;source.loop=true;filter.frequency.value=420;
-  source.connect(filter).connect(mix);source.start();
-  function crackle(){
-    if(ctx.state==='running'){
-      const pop=ctx.createBufferSource(),env=ctx.createGain(),band=ctx.createBiquadFilter(),now=ctx.currentTime;
-      pop.buffer=buf;band.frequency.value=1400+random()*3100;
-      env.gain.setValueAtTime(.26+random()*.74,now);
-      env.gain.exponentialRampToValueAtTime(.0001,now+.02+random()*.11);
-      pop.connect(band).connect(env).connect(mix);pop.start(now,random()*3,.15);
-    }
-    setTimeout(crackle,45+random()**2*520);
-  }
-  crackle();return ctx;
-}
-function syncSound(){
-  if(audio){if(enabled&&!document.hidden)audio.resume();else audio.suspend()}
-  sound.setAttribute('aria-pressed',String(enabled));
-}
-sound.onclick=()=>{audio??=hearth();enabled=!enabled;syncSound()};
-
-document.addEventListener('visibilitychange',syncSound);
 try {
   const [THREE,{OrbitControls}]=await Promise.all([import('three'),import('three/addons/controls/OrbitControls.js')]);
   let cityMode=false,spaceMode=false,deskMode=false,trip=null,revealTime=null;
@@ -565,7 +531,12 @@ try {
   }
   function cityTick(){
     snowfall(citySnow,time);
-    for(const {g,x,v} of traffic)g.position.x=((x+v*time+22)%44+44)%44-22;
+    for(const {g,x,v} of traffic){
+      const lastX=g.position.x;
+      g.position.x=((x+v*time+22)%44+44)%44-22;
+      if(playing&&!launch&&g.position.z<0&&lastX*Math.sign(v)<-2&&g.position.x*Math.sign(v)>=-2)
+        effect('traffic',Math.sign(v));
+    }
   }
   const space=new THREE.Group();
   scene.add(space);space.visible=false;
@@ -619,6 +590,7 @@ try {
     if(f.row===4||f.move)return;
     if(!animate)setAnimation(true);
     if(!playing)focusRoad();
+    effect('hop',i);
     f.move={to:f.row+1,t:0,duration:.34};
     dirty=true;
   }
@@ -640,11 +612,12 @@ try {
         if(f.row===0)turn=p;
         if(move.to===4||retry)turn=1-p;
         base.position.lerpVectors(f.route[f.row],f.route[move.to],p);
-        if(u===1){f.row=move.to;f.move=null}
+        if(u===1){f.row=move.to;f.move=null;effect(f.row===0||f.row===4?'snow':'land',i)}
       }
       // Only a landed frog occupies a lane. A hit returns this frog alone.
       if(!f.move&&(f.row===2||f.row===3)&&traffic.some(c=>
         c.g.position.z===f.route[f.row].z&&Math.abs(c.g.position.x-base.position.x)<2.66)){
+        effect('retry');
         f.move={to:0,t:0,duration:.52};
       }
       model.position.y=.09+h;
@@ -675,6 +648,7 @@ try {
   }
   function liftOff(dt){
     const t=launch.t+=dt,short=reduced.matches;
+    if(!launch.sounded&&(short||t>.85)){launch.sounded=true;effect('lift')}
     const lift=short ? .35 : 2.26;
     if(t<lift+.4){
       if(!short){
@@ -792,7 +766,7 @@ try {
     document.title='In orbit · Ryan Su';
     document.querySelector('main').setAttribute('aria-label','Four frogs floating in space. Drag to look around or tap a frog to spin it.');
     nav.setAttribute('aria-label','Space controls');
-    sound.hidden=true;backLink.lastChild.textContent='City';backLink.href='#city';
+    backLink.lastChild.textContent='City';backLink.href='#city';
     drift();home();
   }
   // The camera stays still while the moon is caught. Keep the grab
@@ -981,6 +955,7 @@ try {
     desk.add(new THREE.Mesh(new THREE.TubeGeometry(wire,22,.055,5,false),material(ink)));
     let spin=0,spinGoal=0,book=0,pencil=0,press=-10;
     deskAction=(action)=>{
+      effect(action);
       if(action==='lamp'){
         light.visible=!light.visible;bulb.color.setHex(light.visible?0xffefab:0x81716b);
         sun.intensity=light.visible?1.65:.42;fill.intensity=light.visible?1.85:1.06;
@@ -1077,13 +1052,160 @@ try {
     });
     if(now>=pulseEnd)litPetal=-1;
   }
+  // The pond and all later stages share one sound preference. All sounds here
+  // are generated locally, after the first player gesture.
+  const soundKey='ryansu-rain-sound';
+  let audible=true,mix,noiseBuffer,fireGain,fireTimer;
+  const readSound=()=>{try{audible=localStorage.getItem(soundKey)!=='off'}catch{}};
+  function syncSound(){
+    const label=audible?'Mute game sounds':'Enable game sounds';
+    sound.title=label;sound.setAttribute('aria-label',label);
+    sound.setAttribute('aria-pressed',String(audible));
+    if(mix)mix.gain.setTargetAtTime(audible&&!document.hidden?.84:0,chimes.currentTime,.009);
+  }
   function enableNotes(){
+    if(!audible||document.hidden)return;
     try{
-      chimes??=new AudioContext();
-      if(chimes.state==='suspended')chimes.resume().catch(()=>{});
+      if(!chimes){
+        const ctx=new (window.AudioContext||window.webkitAudioContext)();
+        const out=ctx.createGain(),limiter=ctx.createDynamicsCompressor();
+        limiter.threshold.value=-10;limiter.ratio.value=6;
+        out.connect(limiter).connect(ctx.destination);
+        const buffer=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate),samples=buffer.getChannelData(0);
+        for(let i=0;i<samples.length;i++)samples[i]=random()*2-1;
+        mix=out;noiseBuffer=buffer;chimes=ctx;
+        syncSound();syncHearth();
+      }
+      if(chimes.state!=='running')chimes.resume().catch(()=>{});
     }catch{}
   }
+  readSound();syncSound();
+  sound.onclick=()=>{
+    audible=!audible;
+    try{localStorage.setItem(soundKey,audible?'on':'off')}catch{}
+    if(audible)enableNotes();
+    syncSound();syncHearth();if(audible)effect('switch');
+  };
+  for(const event of ['pointerdown','keydown'])window.addEventListener(event,e=>{
+    if(!sound.contains(e.target))enableNotes();
+  },true);
+  window.addEventListener('pageshow',()=>{readSound();syncSound();syncHearth()});
+  document.addEventListener('visibilitychange',()=>{syncSound();syncHearth()});
+
+  // Start and stop the fireplace with the room, independently of one-shot cues.
+  function syncHearth(){
+    clearTimeout(fireTimer);
+    if(!chimes)return;
+    const burning=audible&&!document.hidden&&cabin.visible&&!trip&&!rewind;
+    if(burning&&!fireGain){
+      const fire=chimes.createBufferSource(),filter=chimes.createBiquadFilter();
+      fireGain=chimes.createGain();fireGain.gain.value=0;
+      fire.buffer=noiseBuffer;fire.loop=true;filter.frequency.value=420;
+      fire.connect(filter).connect(fireGain).connect(mix);fire.start();
+    }
+    fireGain?.gain.setTargetAtTime(burning?.102:0,chimes.currentTime,.1);
+    if(burning){
+      const crackle=()=>{
+        if(chimes.state==='running')voice('dust',1100+random()*2600,500,.03+random()*.09,.036+random()*.07,0,.001,-.32);
+        fireTimer=setTimeout(crackle,100+random()**2*710);
+      };
+      fireTimer=setTimeout(crackle,180);
+    }
+  }
+  // Each voice follows a pitch or filter sweep with a soft attack and release.
+  function voice(type,from,to,duration,level,delay=0,attack=.005,pan=0){
+    if(!audible||!chimes||document.hidden)return;
+    const ctx=chimes,t=ctx.currentTime+delay,end=t+duration;
+    const env=ctx.createGain(),noisy=type==='dust';
+    const src=noisy?ctx.createBufferSource():ctx.createOscillator();
+    let tone=src;
+    if(noisy){
+      src.buffer=noiseBuffer;tone=ctx.createBiquadFilter();
+      tone.type='bandpass';tone.Q.value=.84;src.connect(tone);
+    }else src.type=type;
+    tone.frequency.setValueAtTime(from,t);
+    tone.frequency.exponentialRampToValueAtTime(to,end);
+    env.gain.setValueAtTime(0,t);
+    env.gain.linearRampToValueAtTime(level,t+attack);
+    env.gain.exponentialRampToValueAtTime(.0001,end);
+    tone.connect(env);
+    const stereo=pan&&ctx.createStereoPanner?ctx.createStereoPanner():null;
+    if(stereo){
+      const [a,b]=Array.isArray(pan)?pan:[pan,pan];
+      stereo.pan.setValueAtTime(a,t);stereo.pan.linearRampToValueAtTime(b,end);
+      env.connect(stereo).connect(mix);
+    }else env.connect(mix);
+    src.onended=()=>{src.disconnect();tone.disconnect();env.disconnect();stereo?.disconnect()};
+    if(noisy)src.start(t,random()*(noiseBuffer.duration-duration));else src.start(t);
+    src.stop(end+.01);
+  }
+  const recentFx=new Map();
+  function effect(name,i=0){
+    if(!audible||!chimes||document.hidden)return;
+    const now=chimes.currentTime;
+    if(now-(recentFx.get(name)??-1)<.036)return;
+    recentFx.set(name,now);
+    const tone=(...a)=>voice('sine',...a),dust=(...a)=>voice('dust',...a),wood=(...a)=>voice('triangle',...a);
+    const pan=[-.38,.38,-.15,.15][i]||0;
+    switch(name){
+      case 'hop':{
+        const f=[310,390,465,350][i];
+        tone(f*.61,f*1.6,.132,.094,0,.014,pan);
+        tone(f*1.36,f*1.04,.094,.041,.07,.003,pan);break;
+      }
+      case 'land':
+        dust(1550,430,.125,.093,0,.005,pan);tone(155,71,.13,.071,0,.004,pan);break;
+      case 'door':
+        wood(420,145,.095,.085);dust(1850,510,.125,.21,.048);break;
+      case 'creak':
+        for(let k=0;k<7;k++)wood(265+k*15,230+k*14,.18,.037,k*.079,.025,.14);
+        dust(680,210,.94,.09,0,.21);break;
+      case 'snow':
+        dust(2350,480,.27,.16,0,.029,pan);dust(620,180,.19,.11,.024,.012,pan);break;
+      case 'traffic':
+        dust(330,1060,.88,.077,0,.32,[-.8*i,.8*i]);
+        tone(148,88,.82,.039,0,.27,[-.8*i,.8*i]);break;
+      case 'retry':
+        wood(298,130,.23,.073);wood(215,94,.29,.091,.105);break;
+      case 'lift':
+        dust(165,2300,1.42,.21,0,.48);tone(75,750,1.5,.084,0,.4);
+        tone(108,990,1.38,.05,.16,.35);break;
+      case 'spin':
+        tone(365,1400,.36,.08,0,.061,pan);tone(950,380,.49,.054,.14,.08,-pan);break;
+      case 'catch':
+        tone(540,240,.16,.1);tone(810,360,.17,.047);break;
+      case 'throw':
+        dust(390,3150,.46,.2,0,.076,[-.33,.15]);tone(280,68,.4,.085);break;
+      case 'impact':
+        tone(143,34,1.19,.31);dust(2900,74,1.36,.38,0,.012);
+        for(let k=0;k<6;k++)dust(5800,700,.19,.09,.11+k*.047,.01,random()-.5);
+        break;
+      case 'mouse':case 'switch':case 'lamp':
+        dust(3400,790,.047,.134,0,.001);wood(710,350,.062,.051,0,.002);
+        if(name!=='mouse')dust(2300,550,.063,.135,.055,.002);break;
+      case 'keyboard':
+        dust(2450,800,.055,.083,0,.002);wood(480+random()*70,220,.056,.045);break;
+      case 'glass':case 'globe':
+        tone(1240,1235,.58,.083);tone(1860,1850,.42,.046,.025);tone(2850,2820,.23,.018);break;
+      case 'book':dust(430,2400,.29,.16,0,.09,-.46);wood(154,83,.14,.055,.18);break;
+      case 'pencil':
+        for(let k=0;k<4;k++)wood(710+k*48,345,.065,.05-k*.009,k*.062,.003,.46);break;
+      case 'portal':
+        dust(260,3800,1.35,.18,0,.86);tone(160,810,1.24,.038,0,.65);break;
+      case 'fix':
+        tone(660+i*80,660+i*80,.21,.061);tone(990+i*120,990+i*120,.26,.039,.058);break;
+      case 'error':
+        wood(235,165,.13,.066);wood(172,125,.18,.06,.115);break;
+      case 'tick':
+        dust(3950,920,.051,.108,0,.001);tone(i%2?890:705,520,.053,.047,0,.001);break;
+      case 'reverse':
+        dust(3300,170,.88,.16,0,.46);tone(740,78,.96,.084,0,.17);break;
+      case 'restore':
+        dust(94,2850,1.05,.21,0,.82);tone(48,225,.94,.143,0,.64);break;
+    }
+  }
   function soundNote(ctx,note,at,duration,strength=1){
+    if(!audible||document.hidden)return;
     // A soft struck note with a quiet octave that decays before the fundamental.
     for(const harmonic of [1,2]){
       const tone=ctx.createOscillator(),volume=ctx.createGain();
@@ -1093,10 +1215,10 @@ try {
       tone.frequency.value=(typeof note==='number'?note:pitches[note])*harmonic;
       volume.gain.setValueAtTime(0,at);
       volume.gain.linearRampToValueAtTime(level,at+.008);
-      volume.gain.exponentialRampToValueAtTime(level*.3,end-.055);
+      volume.gain.exponentialRampToValueAtTime(level*.3,Math.max(at+.009,end-.055));
       volume.gain.exponentialRampToValueAtTime(.0001,end);
       tone.connect(volume);
-      volume.connect(ctx.destination);
+      volume.connect(mix);
       tone.onended=()=>{tone.disconnect();volume.disconnect();};
       tone.start(at);
       tone.stop(end+.01);
@@ -1155,14 +1277,14 @@ try {
     const id=dragMouse.id;dragMouse=null;
     if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
     device.scale.y=1;controls.enabled=true;canvas.style.cursor='grab';dirty=true;
-    if(click)playCursor();
+    if(click){effect('mouse');playCursor()}
   }
   for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,releaseDevice,true);
   window.addEventListener('blur',()=>releaseDevice());
   window.addEventListener('keydown',e=>{
     if(!deskMode||portal||dragMouse||revealTime!==null||e.target!==document.body||e.metaKey||e.ctrlKey||e.altKey)return;
     const dir={ArrowUp:[0,1],ArrowDown:[0,-1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
-    if(dir)mouseAt(cursorXY.x+dir[0]*.35,cursorXY.y+dir[1]*.35);
+    if(dir){if(!e.repeat)effect('keyboard');mouseAt(cursorXY.x+dir[0]*.35,cursorXY.y+dir[1]*.35)}
     else if(e.key==='Enter'||e.key===' '){if(!e.repeat){enableNotes();playCursor()}}
     else return;
     e.preventDefault();
@@ -1268,15 +1390,16 @@ try {
     diagnosis.textContent=n?n+' error'+(n===1?'':'s'):'Ready to run';
     syncEditor();return problems;
   }
+  let lastErrors=0;
   function resetEditor(){
     code.value=starter;code.readOnly=false;runButton.disabled=undo.disabled=false;
-    code.scrollLeft=code.scrollTop=0;code.setSelectionRange(0,0);paintCode();
+    code.scrollLeft=code.scrollTop=0;code.setSelectionRange(0,0);lastErrors=paintCode().length;
   }
   function runHTML(){
     if(rewind||!coding||launchCode!==null)return;
     const [error]=paintCode();
     if(error){
-      code.scrollLeft=0;
+      effect('error');code.scrollLeft=0;
       diagnosis.textContent='Line '+error.line+' · '+error.message;
       code.focus({preventScroll:true});
       code.setSelectionRange(error.from,error.to);
@@ -1290,11 +1413,17 @@ try {
     enableNotes();
     if(chimes)[523.25,659.25,784,1046.5].forEach((n,i)=>soundNote(chimes,n,chimes.currentTime+i*.105,.48,.65));
   }
-  code.addEventListener('input',paintCode);code.addEventListener('scroll',syncEditor);
+  code.addEventListener('input',()=>{
+    const n=paintCode().length;
+    if(n<lastErrors)effect('fix',Math.max(0,5-n));
+    else effect('keyboard');
+    lastErrors=n;
+  });
+  code.addEventListener('scroll',syncEditor);
   code.addEventListener('keydown',e=>{
     if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();runHTML()}
   });
-  undo.onclick=resetEditor;runButton.onclick=runHTML;
+  undo.onclick=()=>{effect('switch');resetEditor()};runButton.onclick=runHTML;
   const ribbons=[];
   function buildStreams(){
     const fragments=[
@@ -1362,7 +1491,7 @@ try {
     document.title='The void · Ryan Su';
     nav.setAttribute('aria-label','Void controls');
     document.querySelector('main').setAttribute('aria-label','Four frogs floating in a black void filled with code.');
-    sound.hidden=true;backLink.href='#desk';backLink.lastChild.textContent='Desk';
+    backLink.href='#desk';backLink.lastChild.textContent='Desk';
     sun.color.setHex(0xd2fff5);fill.groundColor.setHex(0x7ea6bd);
     for(const f of frogs)f.shadow.visible=false;
     camera.position.set(0,0,0);camera.lookAt(0,0,-1);
@@ -1403,11 +1532,10 @@ try {
   const skyLayer=document.createElement('canvas');
   skyLayer.id='heavens';skyLayer.hidden=true;skyLayer.setAttribute('aria-hidden','true');
   canvas.before(skyLayer);
-  // One turn of the minute hand releases the clock. A player can re-grip
+  // Let players re-grip
   // anywhere on the dial without losing the angle they have already wound.
-  const tau=2*PI,faceCentre=new THREE.Vector3(0,38.7,-20.35);
+  const windingGoal=3,tau=2*PI,faceCentre=new THREE.Vector3(0,38.7,-20.35);
   let winding=null,turns=0,rewind=null,campusSky,showHands,clockMinute=0;
-  const ring=document.querySelector('#winding'),progress=ring.querySelector('circle:last-child');
   const heavens=document.getElementById('heavens'),skyPaint=heavens.getContext('2d');
   function dialPoint(){
     const p=faceCentre.clone().project(camera);
@@ -1420,20 +1548,15 @@ try {
     const p=dialPoint();
     return p.visible&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<p.radius+8;
   }
-  function showRing(hover=false){
-    if(!campus.visible||rewind||!(hover||winding||turns)){ring.style.display='none';return}
-    const {x,y,radius,visible}=dialPoint();
-    ring.style.cssText='display:'+(visible?'block':'none')+';left:'+x+'px;top:'+y+'px;width:'+(radius*2+18)+'px';
-    progress.style.strokeDasharray=turns+' 1';
-  }
   function windBy(amount){
     const before=turns;
-    turns=Math.min(1,Math.max(0,turns+amount/tau));
+    turns=Math.min(windingGoal,Math.max(0,turns+amount/tau));
     if(turns===before)return;
-    if(chimes&&Math.floor(turns*12)>Math.floor(before*12))soundNote(chimes,950-330*turns,chimes.currentTime,.085,.14);
+    const tooth=Math.floor(turns*12);
+    if(tooth>Math.floor(before*12))effect('tick',tooth);
     dirty=true;
-    showHands();showRing();
-    if(turns>=.985)beginRewind();
+    showHands();
+    if(turns>=windingGoal-.015)beginRewind();
   }
   function armClock(e){
     if(!overDial(e)||e.button!==0||!e.isPrimary||winding)return;
@@ -1441,7 +1564,7 @@ try {
     controls.enabled=false;canvas.setPointerCapture(e.pointerId);
     const {x,y,radius}=dialPoint();
     winding={id:e.pointerId,x,y,dead:radius*.14,angle:null,moved:false,ox:e.clientX,oy:e.clientY};
-    canvas.style.cursor='grabbing';sweep(e);showRing();
+    canvas.style.cursor='grabbing';sweep(e);
   }
   function sweep(e){
     const d=winding;
@@ -1470,7 +1593,6 @@ try {
       controls.enabled=true;canvas.style.cursor='grab';
       if(e?.type==='pointerup'&&!d.moved)strikeBell();
     }
-    showRing();
   }
   canvas.addEventListener('pointerdown',armClock,true);
   canvas.addEventListener('pointermove',e=>{
@@ -1482,7 +1604,6 @@ try {
   },true);
   for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,releaseClock,true);
   window.addEventListener('blur',()=>releaseClock());
-  canvas.addEventListener('pointerleave',()=>showRing());
   window.addEventListener('keydown',e=>{
     if(rewind){e.stopImmediatePropagation();return}
     if(e.key==='ArrowLeft'&&campus.visible&&!winding&&revealTime===null&&!e.altKey&&!e.metaKey&&!e.ctrlKey){
@@ -1846,7 +1967,6 @@ try {
         clockMinute=hr*60+min;
       }
       showHands();
-      if(!rewind&&(turns||winding))showRing();
       for(const {o,x,z,phase} of leaves){
         const a=(t*1.34+phase)%22;
         o.position.set(x+2*sin(a*.47+phase),22-a,z+.87*cos(a*.56));
@@ -1872,8 +1992,8 @@ try {
     fill.color.setHex(0xfffaf2);fill.groundColor.setHex(0xe7c6bf);
     document.title='Upper Canada College · Ryan Su';
     nav.setAttribute('aria-label','Campus controls');
-    document.querySelector('main').setAttribute('aria-label','Four frogs at the foot of the main steps of Upper Canada College. Drag to rotate, zoom, tap a frog or ring the clock. Drag the clock counterclockwise one turn or use the left arrow to rewind.');
-    sound.hidden=true;backLink.href='#void';backLink.lastChild.textContent='Void';
+    document.querySelector('main').setAttribute('aria-label','Four frogs at the foot of the main steps of Upper Canada College. Drag to rotate, zoom, tap a frog or ring the clock. Drag the clock counterclockwise three turns or hold the left arrow to rewind.');
+    backLink.href='#void';backLink.lastChild.textContent='Void';
     bellAt=-20;
     frogs.forEach((f,i)=>{
       f.base.position.set(...[[-3.89,0,-.83],[3.87,0,-.78],[-1.26,0,.83],[1.31,0,.97]][i]);
@@ -1898,6 +2018,7 @@ try {
   }
   function startPortal(){
     if(portal)return;
+    effect('portal');
     if(!animate){enterVoid();return}
     portal={elapsed:0,eye:camera.position.clone(),at:controls.target.clone(),starts:frogs.map(f=>f.base.position.clone())};
     controls.enabled=false;document.body.classList.add('travel');
@@ -1972,6 +2093,7 @@ try {
     e.stopImmediatePropagation();e.preventDefault();start=null;
     grab={id:e.pointerId,plane,offset:lunar.position.clone().sub(probe),target:lunar.position.clone(),
           flick:new THREE.Vector3(),stamp:e.timeStamp,moved:false};
+    effect('catch');
     flight=null;controls.enabled=false;canvas.setPointerCapture(e.pointerId);
     canvas.style.cursor='grabbing';dirty=true;
   }
@@ -1985,7 +2107,9 @@ try {
       const recent=Math.exp(-Math.max(0,e.timeStamp-grab.stamp-32)/70);
       velocity.multiplyScalar(.48).addScaledVector(grab.flick,.62*recent).addScaledVector(lag,5.8);
       velocity.clampLength(0,74);
-      if(grab.moved||velocity.lengthSq()>.01)flight={age:0,returning:false};
+      if(grab.moved||velocity.lengthSq()>.01){
+        flight={age:0,returning:false};effect('throw');
+      }
     }else flight={age:0,returning:true};
     dropCapture();controls.enabled=true;canvas.style.cursor='grab';dirty=true;
   }
@@ -1996,6 +2120,7 @@ try {
   },true);
   for(const evt of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(evt,throwMoon,true);
   function impact(){
+    effect('impact');
     dropCapture();flight=null;start=null;controls.enabled=false;flash=0;
     document.body.classList.add('travel');canvas.style.cursor='default';
     fade.style.background='#fff';fade.style.opacity=reduced.matches?0:1;
@@ -2041,7 +2166,7 @@ try {
     document.title='The fourth wall · Ryan Su';
     document.querySelector('main').setAttribute('aria-label','Four frogs beside a shattered snow globe. Drag the desk mouse and release to click, or use arrow keys and Enter.');
     nav.setAttribute('aria-label','Desk controls');
-    sound.hidden=true;backLink.lastChild.textContent='Space';backLink.href='#space';
+    backLink.lastChild.textContent='Space';backLink.href='#space';
     fill.color.setHex(0xffe5cf);fill.groundColor.setHex(0xc8c3d6);sun.intensity=deskLamp.visible?1.65:.42;fill.intensity=deskLamp.visible?1.85:1.06;mouseAt(0,0);
     frogs.forEach((f,i)=>{
       f.base.position.set(...[[-3.42,0,2.87],[3.56,0,2.96],[-1.43,0,4.92],[1.35,0,5.12]][i]);
@@ -2297,7 +2422,6 @@ try {
   canvas.addEventListener('pointercancel',()=>{start=null});
   canvas.addEventListener('pointermove',e=>{
     if(start&&Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)>6)start=null;
-    if(campus.visible)showRing(overDial(e));
     canvas.style.cursor=e.buttons?'grabbing':overDial(e)?'grab':!cityMode&&(overMoon(e)||hit(e)!==undefined)?'pointer':'grab';
   });
   canvas.addEventListener('pointerup',e=>{
@@ -2307,7 +2431,9 @@ try {
       else if(deskMode&&typeof i==='string')deskAction(i);
       else if(i==='door')walkOutside();
       else if(i!==undefined&&cityMode)step(i);
-      else if(animate&&i!==undefined)frogs[i].jump=time;
+      else if(animate&&i!==undefined){
+        frogs[i].jump=time;effect(spaceMode?'spin':'hop',i);
+      }
     }
     start=null;
   });
@@ -2341,8 +2467,6 @@ try {
       f.shadow.material.color.setHex(inCity?0x6f84b0:0x883c32);
       f.jump=-2;
     }
-    sound.hidden=inCity;
-    enabled=false;syncSound();
     document.title=inCity?'Snowy city · Ryan Su':'Winter cabin · Ryan Su';
     nav.setAttribute('aria-label',inCity?'City controls':'Cabin controls');
     document.querySelector('main').setAttribute('aria-label',inCity?'Four frogs in a snowy city. Keys 1 and 2 control the back pair, 3 and 4 the front pair. Drag to rotate, scroll or pinch to zoom.':cabinLabel);
@@ -2355,7 +2479,7 @@ try {
     trip={elapsed:0,from:camera.position.clone(),rotation:camera.quaternion.clone(),short:!animate||reduced.matches};
     controls.enabled=false;canvas.style.cursor='default';document.body.classList.add('travel');
     path.visible=true;scene.background.setHex(sky);
-    enabled=false;syncSound();
+    syncHearth();effect('door');
   }
   function smooth(t){
     t=Math.min(1,Math.max(0,t));return t*t*(3-2*t);
@@ -2376,6 +2500,13 @@ try {
   }
   function travel(delta){
     const t=trip.elapsed+=delta;
+    if(!trip.short){
+      if(t>=1.27&&!trip.opened){trip.opened=true;effect('creak')}
+      if(t>2.85&&t<4.48){
+        const foot=Math.floor((t-2.85)/.46);
+        if(foot!==trip.foot){trip.foot=foot;effect('snow',foot%2)}
+      }
+    }
     const blackAt=trip.short ? .24 : 4.86;
     const fadeTime=trip.short ? .24 : .72;
     if(t<blackAt){
@@ -2403,13 +2534,14 @@ try {
     else if(['#ucc','#lanterns'].includes(location.hash))placeCollege();
     else if(['#desk','#north-york'].includes(location.hash))placeDesk();
     else if(location.hash==='#space')placeSpace();else place(location.hash==='#city');
+    syncHearth();
   }
   // A short reverse performance uses the same models, paths and camera poses
   // as the puzzles. No waiting, mistakes or personal input are recorded.
   function beginRewind(){
     const from=camera.position.clone(),at=controls.target.clone();
     rewind={stage:0,t:0,from,at,base:time+60};
-    releaseClock();showRing();
+    releaseClock();
     controls.enabled=false;start=null;
     document.body.classList.add('rewinding','travel');
     heavens.hidden=false;cpu?.resize(innerWidth,innerHeight);
@@ -2424,14 +2556,14 @@ try {
     if(campus.visible){scene.background=new THREE.Color(0x71b1e0);cpu?.invalidate()}
   }
   function stopRewind(){
-    releaseClock();turns=0;showRing();
+    releaseClock();turns=0;
     if(!rewind)return;
     clearSky();rewind=null;cpu?.resize(innerWidth,innerHeight);document.body.classList.remove('rewinding');
     editor.inert=false;editor.style.opacity='';
   }
   function clockScene(t,r){
     const u=t/4.9,roll=.041*t+1.31*u*u;
-    turns=1+24*roll;
+    turns=windingGoal+24*roll;
     const p=smooth((t-.05)/2.2);
     const dist=Math.max(17,10.6/camera.aspect);
     camera.position.lerpVectors(r.from,new THREE.Vector3(0,34.6,-20.35+dist),p);
@@ -2448,6 +2580,7 @@ try {
   function voidScene(t,r){
     const n=Math.max(0,Math.min(5,Math.ceil((1.52-t)/.22)));
     if(n!==r.fixed){
+      if(n<5)effect('keyboard');
       r.fixed=n;
       code.value=fixes.slice(0,n).reduce((s,[a,b])=>s.replace(a,b),starter);
       paintCode();
@@ -2473,7 +2606,7 @@ try {
       const a=blooms[backwardNotes[i]],b= i<5?blooms[backwardNotes[i+1]]:[0,0],p=smooth((beat-i-.31)/.69);
       mouseAt(a[0]+(b[0]-a[0])*p,a[1]+(b[1]-a[1])*p);
       if(r.note!==i){
-        r.note=i;litPetal=backwardNotes[i];pulseEnd=performance.now()+115;
+        effect('mouse');r.note=i;litPetal=backwardNotes[i];pulseEnd=performance.now()+115;
         if(chimes)soundNote(chimes,melody[5-i],chimes.currentTime,.24,.62);
       }
       for(const [i,f] of frogs.entries()){
@@ -2506,6 +2639,8 @@ try {
       liftPose(Math.max(0,2.4*(1-t/1.06)),r.lift);
       return;
     }
+    const hop=Math.floor((t-1.06)/.31);
+    if(hop<4&&hop!==r.hop){r.hop=hop;effect(hop===3?'snow':'land',hop)}
     setGameView();
     const finish=smooth((t-2.49)/.56);
     controls.target.lerp(new THREE.Vector3(0,1.98,0),finish);
@@ -2524,6 +2659,8 @@ try {
   }
   function cabinScene(t,r){
     const walk=Math.max(0,4.86-t*2.1);
+    if(walk<2.33&&!r.closing){r.closing=true;effect('creak')}
+    if(walk<1.27&&!r.closed){r.closed=true;effect('door')}
     cabinPose(walk,r.cabin);
     roomDetails(walk>1.1);
     for(const f of frogs)f.model.rotation.y=f.heading+.04*sin(time);
@@ -2535,14 +2672,14 @@ try {
     r.stage++;r.t=0;
     switch(r.stage){
       case 1:
-        clearSky();placeVoid();editor.inert=true;break;
+        effect('reverse');clearSky();placeVoid();editor.inert=true;break;
       case 2:
-        editor.inert=false;editor.style.opacity='';placeDesk();
+        effect('reverse');editor.inert=false;editor.style.opacity='';placeDesk();
         r.portal={eye:camera.position.clone(),at:controls.target.clone(),starts:frogs.map(f=>f.base.position.clone())};
         break;
-      case 3:placeSpace();break;
+      case 3:effect('restore');placeSpace();break;
       case 4:
-        place(true);setGameView();r.lift={from:camera.position.clone(),at:controls.target.clone()};
+        effect('reverse');place(true);setGameView();r.lift={from:camera.position.clone(),at:controls.target.clone()};
         for(const f of frogs)f.base.position.copy(f.route[4]);
         break;
       case 5:
