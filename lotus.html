@@ -110,6 +110,10 @@ body.keyboard #source{height:clamp(44px,calc(var(--available) - 126px),330px);ma
 body.keyboard #editor header,body.keyboard #editor footer{min-height:0;padding:4px 12px}
 body.keyboard #editor #run{min-height:36px}
 body.keyboard nav{visibility:hidden}
+#winding{position:fixed;display:none;pointer-events:none;transform:translate(-50%,-50%) scaleX(-1) rotate(-90deg);height:auto;filter:drop-shadow(0 0 4px #ffbd42)}
+#heavens{pointer-events:none}
+body.rewinding{cursor:default}
+body.rewinding main,body.rewinding #editor,body.rewinding canvas{pointer-events:none!important}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.1/examples/jsm/"}}</script>
 </head>
@@ -117,6 +121,10 @@ body.keyboard nav{visibility:hidden}
 <main aria-label="A wooden cabin with four frogs on a rug. Drag to turn the view, scroll or pinch to zoom, or tap a frog to make it hop.">
 <div id="streams" hidden aria-hidden="true"></div>
 <canvas></canvas>
+<svg id="winding" viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="#ffeda4">
+  <circle cx="50" cy="50" r="46" stroke-width="1.5" opacity=".54"/>
+  <circle cx="50" cy="50" r="46" stroke-width="4" pathLength="1" stroke-linecap="round"/>
+</svg>
 <div id="status" role="status">Loading…</div>
 </main>
 <section id="editor" hidden aria-label="HTML puzzle">
@@ -650,24 +658,27 @@ try {
       canvas.style.cursor='default';
     }
   }
+  function liftPose(t,launch){
+    const u=smooth(t/.86);
+    const d=Math.max(10,10.65/camera.aspect);
+    const destination=new THREE.Vector3(0,2.42+.29*d,-11.93+d);
+    controls.target.lerpVectors(launch.at,new THREE.Vector3(0,1.35,-11.93),u);
+    camera.position.lerpVectors(launch.from,destination,u);
+    camera.lookAt(controls.target);
+    frogs.forEach(({model,shadow},i)=>{
+      const a=Math.max(0,t-.98-i*.095);
+      model.scale.y=1-.22*sin(PI*smooth((t-.73-i*.095)/.25));
+      model.position.y=.09+(1.55*d)*a*(1-.18*a);
+      model.rotation.z=a*(i%2?1:-1)*.43;
+      shadow.scale.x=.97*(1-smooth(a/.46));
+    });
+  }
   function liftOff(dt){
     const t=launch.t+=dt,short=reduced.matches;
     const lift=short ? .35 : 2.26;
     if(t<lift+.4){
       if(!short){
-        const u=smooth(t/.86);
-        const d=Math.max(10,10.65/camera.aspect);
-        const destination=new THREE.Vector3(0,2.42+.29*d,-11.93+d);
-        controls.target.lerpVectors(launch.at,new THREE.Vector3(0,1.35,-11.93),u);
-        camera.position.lerpVectors(launch.from,destination,u);
-        camera.lookAt(controls.target);
-        frogs.forEach(({model,shadow},i)=>{
-          const a=Math.max(0,t-.98-i*.095);
-          model.scale.y=1-.22*sin(PI*smooth((t-.73-i*.095)/.25));
-          model.position.y=.09+(1.55*d)*a*(1-.18*a);
-          model.rotation.z=a*(i%2?1:-1)*.43;
-          shadow.scale.x=.97*(1-smooth(a/.46));
-        });
+        liftPose(t,launch);
       }
       fade.style.opacity=smooth((t-lift)/.4);
     }else{
@@ -1262,7 +1273,7 @@ try {
     code.scrollLeft=code.scrollTop=0;code.setSelectionRange(0,0);paintCode();
   }
   function runHTML(){
-    if(!coding||launchCode!==null)return;
+    if(rewind||!coding||launchCode!==null)return;
     const [error]=paintCode();
     if(error){
       code.scrollLeft=0;
@@ -1389,6 +1400,142 @@ try {
   campus.visible=false;
   let architecture,campusTick,bellAt=-20;
   const clockPoint=new THREE.Vector3(0,38.7,-20.9);
+  const skyLayer=document.createElement('canvas');
+  skyLayer.id='heavens';skyLayer.hidden=true;skyLayer.setAttribute('aria-hidden','true');
+  canvas.before(skyLayer);
+  // One turn of the minute hand releases the clock. A player can re-grip
+  // anywhere on the dial without losing the angle they have already wound.
+  const tau=2*PI,faceCentre=new THREE.Vector3(0,38.7,-20.35);
+  let winding=null,turns=0,rewind=null,campusSky,showHands,clockMinute=0;
+  const ring=document.querySelector('#winding'),progress=ring.querySelector('circle:last-child');
+  const heavens=document.getElementById('heavens'),skyPaint=heavens.getContext('2d');
+  function dialPoint(){
+    const p=faceCentre.clone().project(camera);
+    const q=faceCentre.clone();q.x+=2.45;q.project(camera);
+    return {x:(1+p.x)*innerWidth/2,y:(1-p.y)*innerHeight/2,
+      radius:Math.max(25,Math.hypot((q.x-p.x)*innerWidth,(q.y-p.y)*innerHeight)/2),visible:Math.abs(p.z)<1};
+  }
+  function overDial(e){
+    if(!campus.visible||rewind||revealTime!==null)return false;
+    const p=dialPoint();
+    return p.visible&&Math.hypot(e.clientX-p.x,e.clientY-p.y)<p.radius+8;
+  }
+  function showRing(hover=false){
+    if(!campus.visible||rewind||!(hover||winding||turns)){ring.style.display='none';return}
+    const {x,y,radius,visible}=dialPoint();
+    ring.style.cssText='display:'+(visible?'block':'none')+';left:'+x+'px;top:'+y+'px;width:'+(radius*2+18)+'px';
+    progress.style.strokeDasharray=turns+' 1';
+  }
+  function windBy(amount){
+    const before=turns;
+    turns=Math.min(1,Math.max(0,turns+amount/tau));
+    if(turns===before)return;
+    if(chimes&&Math.floor(turns*12)>Math.floor(before*12))soundNote(chimes,950-330*turns,chimes.currentTime,.085,.14);
+    dirty=true;
+    showHands();showRing();
+    if(turns>=.985)beginRewind();
+  }
+  function armClock(e){
+    if(!overDial(e)||e.button!==0||!e.isPrimary||winding)return;
+    e.preventDefault();e.stopImmediatePropagation();start=null;enableNotes();
+    controls.enabled=false;canvas.setPointerCapture(e.pointerId);
+    const {x,y,radius}=dialPoint();
+    winding={id:e.pointerId,x,y,dead:radius*.14,angle:null,moved:false,ox:e.clientX,oy:e.clientY};
+    canvas.style.cursor='grabbing';sweep(e);showRing();
+  }
+  function sweep(e){
+    const d=winding;
+    if(!d||d.id!==e.pointerId)return;
+    const x=e.clientX-d.x,y=d.y-e.clientY;
+    if(Math.hypot(e.clientX-d.ox,e.clientY-d.oy)>5)d.moved=true;
+    if(Math.hypot(x,y)<d.dead){d.angle=null;return}
+    const angle=Math.atan2(y,x),old=d.angle;
+    if(old===null||d.moved)d.angle=angle;
+    if(old!==null&&d.moved){
+      const step=Math.atan2(sin(angle-old),cos(angle-old));
+      if(Math.abs(step)<2.4)windBy(step);
+    }
+  }
+  function releaseClock(e){
+    const d=winding;
+    if(!d||e&&d.id!==e.pointerId)return;
+    e?.stopImmediatePropagation();
+    if(e?.type==='pointerup'){
+      sweep(e);
+      if(!winding)return;
+    }
+    winding=null;
+    if(canvas.hasPointerCapture(d.id))canvas.releasePointerCapture(d.id);
+    if(!rewind){
+      controls.enabled=true;canvas.style.cursor='grab';
+      if(e?.type==='pointerup'&&!d.moved)strikeBell();
+    }
+    showRing();
+  }
+  canvas.addEventListener('pointerdown',armClock,true);
+  canvas.addEventListener('pointermove',e=>{
+    if(!winding)return;
+    e.stopImmediatePropagation();
+    const samples=e.getCoalescedEvents?.();
+    if(samples?.length)for(const point of samples)sweep(point);
+    sweep(e);
+  },true);
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(type,releaseClock,true);
+  window.addEventListener('blur',()=>releaseClock());
+  canvas.addEventListener('pointerleave',()=>showRing());
+  window.addEventListener('keydown',e=>{
+    if(rewind){e.stopImmediatePropagation();return}
+    if(e.key==='ArrowLeft'&&campus.visible&&!winding&&revealTime===null&&!e.altKey&&!e.metaKey&&!e.ctrlKey){
+      e.preventDefault();enableNotes();windBy(PI/6);
+    }
+  },true);
+
+  // Draw the sky behind the actual 3D tower. Both renderers leave the sky
+  // transparent while the sun and moon follow opposite halves of one orbit.
+  function skyFrame(phase,amount){
+    const w=innerWidth,h=innerHeight,ctx=skyPaint;
+    const scale=Math.min(renderer?2:1,devicePixelRatio);
+    if(heavens.width!==Math.round(w*scale)||heavens.height!==Math.round(h*scale)){
+      heavens.width=Math.round(w*scale);heavens.height=Math.round(h*scale);
+    }
+    ctx.setTransform(scale,0,0,scale,0,0);
+    const a=tau*phase,high=sin(a),day=smooth((high+.09)/.64),night=smooth((-high+.03)/.64);
+    const dusk=1-day-night;
+    const tone=(d,s,n)=>'rgb('+d.map((v,i)=>Math.round(v*day+s[i]*dusk+n[i]*night)).join(',')+')';
+    const g=ctx.createLinearGradient(0,0,0,h*.88);
+    g.addColorStop(0,tone([67,152,225],[77,57,139],[5,11,43]));
+    g.addColorStop(.55,tone([156,212,249],[255,126,94],[35,48,107]));
+    g.addColorStop(1,tone([255,229,190],[255,216,123],[92,99,159]));
+    ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+    if(night>0){
+      ctx.fillStyle='#eeffff';
+      for(let i=0;i<190;i++){
+        ctx.globalAlpha=night*(.68+.32*sin(phase*18+i));
+        const r=i%11?1.25:2.6;
+        ctx.fillRect((i*.618034%1)*w,((i*i*3.717)%1)*h*.81,r,r);
+      }
+      ctx.globalAlpha=1;
+    }
+    for(const lunar of [false,true]){
+      const angle=a+(lunar?PI:0),r=Math.min(w*.052,h*.049);
+      const x=w*(.5+.48*cos(angle)),y=h*(.77-.64*sin(angle));
+      if(y>h+r*4)continue;
+      const halo=ctx.createRadialGradient(x,y,r*.6,x,y,r*4.6);
+      halo.addColorStop(0,lunar?'#bdeaffaa':'#fff4a9ff');halo.addColorStop(1,lunar?'#b4ceff00':'#ffb33300');
+      ctx.fillStyle=halo;ctx.fillRect(x-r*5,y-r*5,r*10,r*10);
+      ctx.fillStyle=lunar?'#edf7ff':'#ffffd7';
+      ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.fill();
+      if(lunar){
+        ctx.fillStyle='#b9cde4';
+        for(const [u,v,s] of [[-.36,-.42,.22],[.37,.17,.31],[-.32,.47,.13]]){
+          ctx.beginPath();ctx.arc(x+r*u,y+r*v,r*s,0,tau);ctx.fill();
+        }
+      }
+    }
+    const shade=amount*(.38*night+.18*dusk);
+    canvas.style.filter='brightness('+(1-shade)+') saturate('+(1+.42*dusk)+')';
+
+  }
   function buildCollege(){
     const root=architecture=sub(campus,0,0,0);
     const brick=0xbc6247,shade=0x883f34,red=0xaa503d,cream=0xffe5ba,
@@ -1427,7 +1574,7 @@ try {
         tints.push(c.r,c.g,c.b);
       }
       sky.setAttribute('color',new THREE.Float32BufferAttribute(tints,3));
-      campus.add(new THREE.Mesh(sky,new THREE.MeshBasicMaterial({side:THREE.BackSide,vertexColors:true})));
+      campus.add(campusSky=new THREE.Mesh(sky,new THREE.MeshBasicMaterial({side:THREE.BackSide,vertexColors:true})));
     }
     const cloud=solid(0xfff4da),cloudBase=solid(0xffe6cf);
     for(let i=0;i<14;i++){
@@ -1686,13 +1833,20 @@ try {
       campus.remove(root);
     }
     let previous=-1;
+    showHands=()=>{
+      const minutes=clockMinute-turns*60;
+      hands[0].rotation.z=-tau*minutes/720;
+      hands[1].rotation.z=-tau*minutes/60;
+    };
     campusTick=t=>{
       const minute=Math.floor(Date.now()/60000);
-      if(minute!==previous){
+      if(minute!==previous&&!turns){
         previous=minute;
         const [hr,min]=localTime.format(new Date()).split(':').map(Number);
-        hands[0].rotation.z=-PI*(hr+min/60)/6;hands[1].rotation.z=-PI*min/30;
+        clockMinute=hr*60+min;
       }
+      showHands();
+      if(!rewind&&(turns||winding))showRing();
       for(const {o,x,z,phase} of leaves){
         const a=(t*1.34+phase)%22;
         o.position.set(x+2*sin(a*.47+phase),22-a,z+.87*cos(a*.56));
@@ -1711,14 +1865,14 @@ try {
     if(animate)for(let i=0;i<4;i++)frogs[[0,2,3,1][i]].jump=time+.27*i;
   }
   function placeCollege(){
-    place(false);if(!campusTick)buildCollege();
+    turns=0;place(false);if(!campusTick)buildCollege();
     cabin.visible=glow.visible=false;campus.visible=true;
     scene.background.setHex(0x71b1e0);
     sun.color.setHex(0xffefd3);sun.intensity=1.87;
     fill.color.setHex(0xfffaf2);fill.groundColor.setHex(0xe7c6bf);
     document.title='Upper Canada College · Ryan Su';
     nav.setAttribute('aria-label','Campus controls');
-    document.querySelector('main').setAttribute('aria-label','Four frogs at the foot of the main steps of Upper Canada College. Drag to rotate, zoom, tap a frog or ring the clock.');
+    document.querySelector('main').setAttribute('aria-label','Four frogs at the foot of the main steps of Upper Canada College. Drag to rotate, zoom, tap a frog or ring the clock. Drag the clock counterclockwise one turn or use the left arrow to rewind.');
     sound.hidden=true;backLink.href='#void';backLink.lastChild.textContent='Void';
     bellAt=-20;
     frogs.forEach((f,i)=>{
@@ -1749,9 +1903,8 @@ try {
     controls.enabled=false;document.body.classList.add('travel');
     fade.style.background='#000';
   }
-  function enterPortal(dt){
-    portal.elapsed+=dt;
-    const t=portal.elapsed,p=smooth((t-.44)/1.94);
+  function portalPose(t,portal){
+    const p=smooth((t-.44)/1.94);
     camera.position.lerpVectors(portal.eye,monitor.clone().add(new THREE.Vector3(0,0,2.6)),p);
     controls.target.lerpVectors(portal.at,monitor,smooth(t/1.64));camera.lookAt(controls.target);
     frogs.forEach((f,i)=>{
@@ -1762,6 +1915,10 @@ try {
       f.model.scale.setScalar(1-smooth((u-.75)*4)*.999);
       f.shadow.visible=false;
     });
+  }
+  function enterPortal(dt){
+    portal.elapsed+=dt;
+    const t=portal.elapsed;portalPose(t,portal);
     fade.style.opacity=smooth((t-2.04)/.34);
     if(t>=2.4){portal=null;enterVoid()}
   }
@@ -1910,7 +2067,7 @@ try {
     const light=sun.position.clone().normalize(),colour=new THREE.Color();
     let w,h,pixels,zBuffer,bitmap,cache;
     function resize(width,height){
-      const ratio=Math.min(1.5,Math.sqrt(1050000/(width*height)));
+      const ratio=Math.min(1.5,Math.sqrt((rewind?480000:1050000)/(width*height)));
       w=canvas.width=Math.round(width*ratio);h=canvas.height=Math.round(height*ratio);
       cache=null;bitmap=ctx.createImageData(w,h);
       pixels=new Uint32Array(bitmap.data.buffer);zBuffer=new Float32Array(w*h);
@@ -1940,7 +2097,7 @@ try {
       const reuse=fixed&&cache&&cache.fixed===fixed&&cache.matrix.elements.every((n,i)=>Math.abs(n-vp.elements[i])<1e-7);
       if(reuse){
         pixels.set(cache.pixels);zBuffer.set(cache.depth);
-      }else if(coding){
+      }else if(coding||campus.visible&&rewind){
         pixels.fill(0);
       }else if(deskMode){
         pixels.fill(0xff432127);
@@ -2079,6 +2236,7 @@ try {
     camera.aspect=w/h;
     lens();
     if(renderer)renderer.setSize(w,h,false);else cpu.resize(w,h);
+    if(rewind){if(coding)fitVoid();return}
     if(coding)fitVoid();
     else if(first||(changedOrientation||playing||deskMode||campus.visible)&&!trip&&!launch){home();first=false}
     dirty=true;
@@ -2111,7 +2269,7 @@ try {
       });
       return found;
     }
-    if(campus.visible&&ray.ray.distanceToPoint(clockPoint)<Math.max(2.65,19*camera.position.distanceTo(clockPoint)/innerHeight))return 'clock';
+    if(overDial(e))return 'clock';
     if(deskMode){
       const obj=ray.intersectObject(desk,true).find(h=>{
         for(let o=h.object;o;o=o.parent)if(!o.visible)return false;
@@ -2139,7 +2297,8 @@ try {
   canvas.addEventListener('pointercancel',()=>{start=null});
   canvas.addEventListener('pointermove',e=>{
     if(start&&Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)>6)start=null;
-    canvas.style.cursor=e.buttons?'grabbing':!cityMode&&(overMoon(e)||hit(e)!==undefined)?'pointer':'grab';
+    if(campus.visible)showRing(overDial(e));
+    canvas.style.cursor=e.buttons?'grabbing':overDial(e)?'grab':!cityMode&&(overMoon(e)||hit(e)!==undefined)?'pointer':'grab';
   });
   canvas.addEventListener('pointerup',e=>{
     if(!trip&&start&&e.pointerId===start.pointerId&&e.button===0&&Math.hypot(e.clientX-start.clientX,e.clientY-start.clientY)<7){
@@ -2203,21 +2362,24 @@ try {
   }
   const approach=new THREE.Vector3(0,2.39,2.25);
   const facingOut=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),PI);
+  function cabinPose(t,trip){
+    const turn=smooth(t/1.35);
+    if(!trip.short){
+      camera.position.lerpVectors(trip.from,approach,turn);
+      camera.quaternion.slerpQuaternions(trip.rotation,facingOut,turn);
+      hinge.rotation.y=1.74*smooth((t-1.27)/1.06);
+      const walk=smooth((t-2.03)/2.81);
+      camera.position.z+=walk*12.4;
+      camera.position.y+=sin(walk*PI*6)*.047;
+    }
+    snowfall(outsideSnow,t);
+  }
   function travel(delta){
     const t=trip.elapsed+=delta;
     const blackAt=trip.short ? .24 : 4.86;
     const fadeTime=trip.short ? .24 : .72;
     if(t<blackAt){
-      const turn=smooth(t/1.35);
-      if(!trip.short){
-        camera.position.lerpVectors(trip.from,approach,turn);
-        camera.quaternion.slerpQuaternions(trip.rotation,facingOut,turn);
-        hinge.rotation.y=1.74*smooth((t-1.27)/1.06);
-        const walk=smooth((t-2.03)/2.81);
-        camera.position.z+=walk*12.4;
-        camera.position.y+=sin(walk*PI*6)*.047;
-      }
-      snowfall(outsideSnow,t);
+      cabinPose(t,trip);
       fade.style.opacity=smooth((t-blackAt+fadeTime)/fadeTime);
     }else{
       if(!cityMode){
@@ -2233,6 +2395,7 @@ try {
     }
   }
   function restore(){
+    stopRewind();
     trip=null;controls.enabled=true;fade.style.opacity=0;
     document.body.classList.remove('travel');
     fade.style.background='#000';
@@ -2241,16 +2404,197 @@ try {
     else if(['#desk','#north-york'].includes(location.hash))placeDesk();
     else if(location.hash==='#space')placeSpace();else place(location.hash==='#city');
   }
+  // A short reverse performance uses the same models, paths and camera poses
+  // as the puzzles. No waiting, mistakes or personal input are recorded.
+  function beginRewind(){
+    const from=camera.position.clone(),at=controls.target.clone();
+    rewind={stage:0,t:0,from,at,base:time+60};
+    releaseClock();showRing();
+    controls.enabled=false;start=null;
+    document.body.classList.add('rewinding','travel');
+    heavens.hidden=false;cpu?.resize(innerWidth,innerHeight);
+    if(campusSky)campusSky.visible=false;
+    scene.background=null;renderer?.setClearColor(0,0);cpu?.invalidate();
+    if(chimes)for(const [i,n] of [784,587.33,493.88,392].entries())soundNote(chimes,n,chimes.currentTime+i*.16,2,.52);
+    const link=document.createElement('link');link.rel='prefetch';link.href='./';document.head.append(link);
+  }
+  function clearSky(){
+    heavens.hidden=true;canvas.style.filter='';canvas.style.opacity='';
+    if(campusSky)campusSky.visible=true;
+    if(campus.visible){scene.background=new THREE.Color(0x71b1e0);cpu?.invalidate()}
+  }
+  function stopRewind(){
+    releaseClock();turns=0;showRing();
+    if(!rewind)return;
+    clearSky();rewind=null;cpu?.resize(innerWidth,innerHeight);document.body.classList.remove('rewinding');
+    editor.inert=false;editor.style.opacity='';
+  }
+  function clockScene(t,r){
+    const u=t/4.9,roll=.041*t+1.31*u*u;
+    turns=1+24*roll;
+    const p=smooth((t-.05)/2.2);
+    const dist=Math.max(17,10.6/camera.aspect);
+    camera.position.lerpVectors(r.from,new THREE.Vector3(0,34.6,-20.35+dist),p);
+    camera.lookAt(new THREE.Vector3().lerpVectors(r.at,new THREE.Vector3(0,39.8,-20.35),p));
+    skyFrame(.09+roll,smooth(t/.4));
+    campusTick(time);
+    if(chimes&&r.tick!==Math.floor(turns*2)&&t<4.3){
+      r.tick=Math.floor(turns*2);
+      soundNote(chimes,760-70*t,chimes.currentTime,.09,.105);
+    }
+  }
+  // Reinsert just the five errors, starting from the completed code.
+  const fixes=[['color #','color: #'],['<body\n','<body>\n'],['</h2>','</h1>'],['4 {','4) {'],['frogs--','frogs++']];
+  function voidScene(t,r){
+    const n=Math.max(0,Math.min(5,Math.ceil((1.52-t)/.22)));
+    if(n!==r.fixed){
+      r.fixed=n;
+      code.value=fixes.slice(0,n).reduce((s,[a,b])=>s.replace(a,b),starter);
+      paintCode();
+      const row=[4,6,7,10,11][Math.min(n,4)];
+      code.scrollTop=Math.max(0,(row-1)*parseFloat(getComputedStyle(code).lineHeight)-code.clientHeight/2);
+      syncEditor();
+    }
+    launchCode=Math.max(0,1-t*2.65);
+    voidTick(0);launchCode=null;
+    const out=smooth((t-1.53)/.47);
+    editor.style.opacity=1-out;
+    for(const f of frogs){f.base.position.y+=out*5;f.model.scale.multiplyScalar(1-.96*out)}
+  }
+  const backwardNotes=melody.map(note=>Object.keys(pitches).indexOf(note)).reverse();
+  function deskScene(t,r){
+    const back=Math.max(0,2.39-2*t);
+    if(back>0){
+      portalPose(back,r.portal);
+      mouseAt(...blooms[backwardNotes[0]]);
+    }else{
+      deskHome(1-smooth((t-2.74)/.61));
+      const beat=Math.max(0,(t-1.2)/.255),i=Math.min(5,Math.floor(beat));
+      const a=blooms[backwardNotes[i]],b= i<5?blooms[backwardNotes[i+1]]:[0,0],p=smooth((beat-i-.31)/.69);
+      mouseAt(a[0]+(b[0]-a[0])*p,a[1]+(b[1]-a[1])*p);
+      if(r.note!==i){
+        r.note=i;litPetal=backwardNotes[i];pulseEnd=performance.now()+115;
+        if(chimes)soundNote(chimes,melody[5-i],chimes.currentTime,.24,.62);
+      }
+      for(const [i,f] of frogs.entries()){
+        f.base.position.copy(r.portal.starts[i]);f.model.scale.setScalar(1);
+        f.model.rotation.y=f.heading;f.shadow.visible=true;
+      }
+    }
+    deskTick(time,.04);
+  }
+  function orbitScene(t){
+    const p=smooth((t-.08)/1.23),zoom=smooth((t-1.08)/1.08);
+    const d=Math.max(33,24/camera.aspect);
+    camera.position.set(0,.35,d+(Math.max(10.65,8.8/camera.aspect)-d)*zoom);
+    camera.lookAt(0,.35-3*(1-zoom),0);
+    drift();
+    lunar.position.lerpVectors(new THREE.Vector3(-5.6,-5.6,-12),moonHome,p);
+    lunar.position.x-=sin(PI*p)*3.1;
+    lunar.rotation.set(2.6*(1-p),4.1*(1-p),0);
+  }
+  function streetScene(t,r){
+    // Centre the gap in each lane on the backwards landing time.
+    snowfall(citySnow,time);
+    for(const {g,x,v} of traffic){
+      const far=Math.abs(g.position.z)>7;
+      const phase=far?1.51:1.82;
+      const centre=(x>0?11:-11)-1.75*v*(t-phase);
+      g.position.x=((centre+66)%44)-22;
+    }
+    if(t<1.06){
+      liftPose(Math.max(0,2.4*(1-t/1.06)),r.lift);
+      return;
+    }
+    setGameView();
+    const finish=smooth((t-2.49)/.56);
+    controls.target.lerp(new THREE.Vector3(0,1.98,0),finish);
+    const d=Math.max(11.2,11.36/camera.aspect);
+    camera.position.lerp(new THREE.Vector3(0,1.98+.192*d,d),finish);
+    camera.lookAt(controls.target);
+    frogs.forEach((f,i)=>{
+      const step=Math.min(4,Math.max(0,(t-1.06-[.18,.27,.09,0][i])/.31));
+      const k=Math.min(3,Math.floor(step)),u=step-k,h=4*u*(1-u)*1.32;
+      f.base.position.lerpVectors(f.route[4-k],f.route[3-k],smooth(u));
+      f.model.position.y=.09+h;f.model.scale.y=1;
+      const turn=smooth(step)*smooth(4-step);
+      f.model.rotation.set(.13*turn,f.heading*(1-turn)+PI*turn,0);
+      f.shadow.scale.x=.97-h*.18;
+    });
+  }
+  function cabinScene(t,r){
+    const walk=Math.max(0,4.86-t*2.1);
+    cabinPose(walk,r.cabin);
+    roomDetails(walk>1.1);
+    for(const f of frogs)f.model.rotation.y=f.heading+.04*sin(time);
+  }
+  const scenes=[clockScene,voidScene,deskScene,orbitScene,streetScene,cabinScene];
+  const lengths=[4.9,2.02,3.36,2.2,3.06,2.57];
+  const washes=['#ffe5a5','#060918','#f4f6ff','#080e28','#101936','#160d0c'];
+  function nextScene(r){
+    r.stage++;r.t=0;
+    switch(r.stage){
+      case 1:
+        clearSky();placeVoid();editor.inert=true;break;
+      case 2:
+        editor.inert=false;editor.style.opacity='';placeDesk();
+        r.portal={eye:camera.position.clone(),at:controls.target.clone(),starts:frogs.map(f=>f.base.position.clone())};
+        break;
+      case 3:placeSpace();break;
+      case 4:
+        place(true);setGameView();r.lift={from:camera.position.clone(),at:controls.target.clone()};
+        for(const f of frogs)f.base.position.copy(f.route[4]);
+        break;
+      case 5:
+        place(false);path.visible=true;scene.background.setHex(sky);
+        r.cabin={short:false,from:camera.position.clone(),rotation:camera.quaternion.clone()};
+        break;
+      default:
+        fade.style.opacity=1;location.replace('./#rewind');return;
+    }
+    controls.enabled=false;
+  }
+  function playRewind(elapsed){
+    const r=rewind;
+    if(r.stage>=scenes.length)return;
+    r.t+=Math.min(.28,elapsed)*(r.stage===0?1:1.16);
+    if(r.t>=lengths[r.stage]){
+      nextScene(r);
+      if(r.stage>=scenes.length)return;
+    }
+    const {stage:i,t}=r;
+    time=r.base-2*(lengths.slice(0,i).reduce((a,b)=>a+b,0)+t);
+    scenes[i](t,r);
+    const incoming=i>0&&t<.24;
+    fade.style.background=washes[incoming?i-1:i];
+    fade.style.opacity=incoming?1-smooth(t/.24):smooth(1-(lengths[i]-t)/(i===0?.39:.23));
+    if(renderer)renderer.render(scene,camera);else cpu.render();
+  }
   window.addEventListener('popstate',restore);
   window.addEventListener('pageshow',e=>{if(e.persisted)restore()});
   if(['#city','#space','#north-york','#desk','#void','#ucc','#lanterns'].includes(location.hash))restore();
+  function roomDetails(trip){
+    // Cut away only walls between the viewer and the centre of the room.
+    for(const {g,normal} of walls)g.visible=(trip&&g===front)||relative.subVectors(camera.position,g.position).dot(normal)>.42;
+    stove.visible=!trip&&(back.visible||camera.position.y>9);
+    for(const {o,x,y,rate} of snow){
+      o.position.x=x+.14*sin(time*.52+y);
+      o.position.y=7-(y+rate*time)%6;
+    }
+    flames.forEach(({o,height},i)=>{
+      o.scale.y=height*(.96+.1*sin(time*5+i*3)+.07*cos(time*7.5+i*5));
+      o.rotation.z=.11*sin(time*3.2+i*1.4);
+    });
+    glow.intensity=16+1.3*sin(time*5)+.9*sin(time*7.5);
+  }
   function draw(now){
     if(now-last<(cpu?40:16))return;
     const elapsed=(now-last)*.001,delta=Math.min(.07,elapsed);last=now;
+    if(rewind){playRewind(elapsed);return}
     if(portal)enterPortal(elapsed);
     else if(flash!==null)impactFrame(delta);
     else if(trip)travel(delta);
-    else if(!coding&&!dragMouse&&!pan&&!launch&&!grab&&revealTime===null)controls.update();
+    else if(!coding&&!winding&&!dragMouse&&!pan&&!launch&&!grab&&revealTime===null)controls.update();
     if(campus.visible){
       const dist=camera.position.distanceTo(controls.target);
       const y=.8+.46*dist;
@@ -2278,9 +2622,6 @@ try {
       }
     }
     dirty=false;
-    // Cut away only walls between the viewer and the centre of the room.
-    for(const {g,normal} of walls)g.visible=(trip&&g===front)||relative.subVectors(camera.position,g.position).dot(normal)>.42;
-    stove.visible=!trip&&(back.visible||camera.position.y>9);
     if(animate)time+=delta;
     if(coding)voidTick(elapsed);
     if(deskMode)deskTick(time,delta);
@@ -2290,15 +2631,7 @@ try {
       drift();
       if(flash===null)moveMoon(delta);
     }
-    for(const {o,x,y,rate} of snow){
-      o.position.x=x+.14*sin(time*.52+y);
-      o.position.y=7-(y+rate*time)%6;
-    }
-    flames.forEach(({o,height},i)=>{
-      o.scale.y=height*(.96+.1*sin(time*5+i*3)+.07*cos(time*7.5+i*5));
-      o.rotation.z=.11*sin(time*3.2+i*1.4);
-    });
-    glow.intensity=16+1.3*sin(time*5)+.9*sin(time*7.5);
+    roomDetails(trip);
     if(!coding&&!portal&&!cityMode&&!spaceMode)frogs.forEach(({model,heading,shadow,jump},i)=>{
       const age=time-jump;
       const hop=age>=0&&age<.54?2.8*(age/.54)*(1-age/.54):0;
