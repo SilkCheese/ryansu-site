@@ -691,9 +691,25 @@ try {
   const moonHome=lunar.position.clone();
   const velocity=new THREE.Vector3(),accel=new THREE.Vector3(),probe=new THREE.Vector3();
   let grab=null,flight=null,flash=null;
+  // The photo stays behind a solid stone ledge so feet and shadows
+  // remain anchored when orbiting the group.
+  const ledge=sub(scene,0,0,0);
+  ledge.visible=false;
+  const stone=new THREE.CylinderGeometry(1,1,1,12);
+  for(const [y,h,rx,rz,tint] of [
+    [-1.74,3.10,4.19,2.74,0x8e8580],
+    [-.16,.08,4.26,2.79,0x645d5a],
+    [-.02,.20,4.46,2.94,0xc4bbb2]
+  ]){
+    const layer=mesh(ledge,material(tint),[0,y,0],[rx,h,rz],stone);
+    layer.castShadow=false;
+  }
   const torontoPhoto=new Image();
   torontoPhoto.id='square';torontoPhoto.alt='';
-  torontoPhoto.onload=()=>torontoPhoto.classList.add('ready');
+  torontoPhoto.onload=()=>{
+    torontoPhoto.classList.add('ready');
+    ledge.visible=yorkMode;dirty=true;
+  };
   canvas.before(torontoPhoto);
   function preparePhoto(){
     if(torontoPhoto.src)return;
@@ -814,6 +830,7 @@ try {
   function placeNorthYork(){
     place(false);
     yorkMode=true;cabin.visible=glow.visible=false;
+    ledge.visible=torontoPhoto.classList.contains('ready');
     scene.background=null;
     if(renderer)renderer.setClearColor(0xffffff,0);
     preparePhoto();
@@ -932,9 +949,9 @@ try {
     camera.far=spaceMode?390:100;
     camera.updateProjectionMatrix();
     controls.zoomSpeed=spaceMode?3.1:1;
-    controls.minDistance=cityMode?5:5.5;
+    controls.minDistance=yorkMode?8:cityMode?5:5.5;
     controls.maxDistance=spaceMode?Math.max(112,46/camera.aspect):cityMode?Math.max(20,14/camera.aspect):Math.max(23,15/camera.aspect);
-    controls.maxPolarAngle=spaceMode?PI*.83:cityMode?PI*.49:PI*.508;
+    controls.maxPolarAngle=spaceMode?PI*.83:yorkMode?PI*.47:cityMode?PI*.49:PI*.508;
   }
   function home(){
     if(trip&&!cityMode||launch||flash!==null)return;
@@ -958,7 +975,7 @@ try {
       camera.position.set(0,.35,Math.max(10.65,8.8/camera.aspect));
     }else if(yorkMode){
       const d=Math.max(12.6,11.8/camera.aspect);
-      controls.target.set(0,.7+.15*d,0);
+      controls.target.set(0,.7+.193*d,0);
       camera.position.set(0,controls.target.y+.32*d,d);
     }
     controls.update();dirty=true;
@@ -1030,7 +1047,7 @@ try {
   });
   const relative=new THREE.Vector3();
   function place(inCity){
-    resetMoon();flash=null;yorkMode=false;
+    resetMoon();flash=null;yorkMode=ledge.visible=false;
     document.body.classList.remove('york');
     if(!scene.background)scene.background=new THREE.Color();
     spaceMode=space.visible=false;
